@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, connection } from "next/server";
 
 import { appBaseUrl } from "@/lib/base-url";
 import {
@@ -16,8 +16,24 @@ import {
  * lived httpOnly cookies so they survive the redirect without a database write.
  */
 export async function GET(request: Request): Promise<Response> {
+  // Without this, Next caches the handler's result at build time (Cache
+  // Components), where none of the ENTRA_* or origin variables exist — every
+  // request then replays `entra-unavailable` and a localhost redirect.
+  await connection();
+
   const config = entraConfig();
   if (!config.configured) {
+    // Say exactly what is missing; `entra-unavailable` alone does not
+    // distinguish "variables absent" from "variables wrong".
+    console.error(
+      "[entra] sign-in unavailable; missing:",
+      ["ENTRA_CLIENT_ID", "ENTRA_CLIENT_SECRET", "ENTRA_TENANT_ID"]
+        .filter((name) => !process.env[name])
+        .join(", ") || "(none missing — configured is false for another reason)",
+      "| publicOrigin:",
+      appBaseUrl(),
+    );
+
     return NextResponse.redirect(
       new URL("/login?error=entra-unavailable", appBaseUrl()),
     );

@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { NextResponse } from "next/server";
+import { NextResponse, connection } from "next/server";
 
 import {
   ENTRA_NEXT_COOKIE,
@@ -26,6 +26,10 @@ const FAILURE_REDIRECTS: Record<string, string> = {
 };
 
 export async function GET(request: Request): Promise<Response> {
+  // Defensive: `cookies()` already makes this dynamic, but the route must never
+  // be evaluated at build time — it reads the client secret and exchanges codes.
+  await connection();
+
   const config = entraConfig();
   const url = new URL(request.url);
 

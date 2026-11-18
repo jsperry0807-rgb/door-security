@@ -26,8 +26,21 @@ export function appBaseUrl(): string {
     return stripTrailingSlash(withScheme);
   }
 
+  // localhost is right in development and wrong in production. The container
+  // entrypoint refuses to start a web server without an origin, so reaching
+  // this in production means the environment was bypassed (SKIP_PREFLIGHT) or a
+  // service is running without its variables.
+  if (process.env.NODE_ENV === "production" && !warnedAboutMissingOrigin) {
+    warnedAboutMissingOrigin = true;
+    console.error(
+      "[base-url] neither APP_BASE_URL nor RAILWAY_PUBLIC_DOMAIN is set; links and redirects will use http://localhost:3000",
+    );
+  }
+
   return "http://localhost:3000";
 }
+
+let warnedAboutMissingOrigin = false;
 
 function stripTrailingSlash(value: string): string {
   return value.replace(/\/+$/, "");
