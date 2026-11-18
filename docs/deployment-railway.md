@@ -233,6 +233,7 @@ replace values that already exist in the environment.
 | `/admin/doors` | Door list; click the plan to set marker positions |
 | `/admin/doors/print` | Labels whose QR decodes to `https://<your domain>/inspect?door=<code>` |
 | Scan one label with a phone | Opens that door preselected; submitting writes a real inspection |
+| `GET /health` | `{"status":"ok","database":"ok"}` — 503 plus a driver error code when the database is unreachable |
 | `pnpm db:verify` (with `DATABASE_URL` pointed at production) | Tables, indexes, and append-only triggers pass |
 
 Security headers come from `next.config.ts`; HSTS is only added in production,
@@ -303,6 +304,11 @@ while the app loses the right to rewrite history.
 | `preflight: FATAL: No public origin` | Generate a Railway domain (Settings → Networking) so `RAILWAY_PUBLIC_DOMAIN` is injected, or set `APP_BASE_URL`. |
 | Deploy fails at pre-deploy | Migration error is in the deploy log. The old version keeps serving; fix forward, do not skip. |
 | Health check fails, logs show `ECONNREFUSED`/`ENOTFOUND` | Database not linked, or the reference points at the public URL with TLS requirements. Use `${{Postgres.DATABASE_URL}}`. |
+| Home shows "Database unreachable" | Open `/health` for the driver error code, then check `DATABASE_URL` (see the table below). |
+| `/health` → `ENOTFOUND` | The host in `DATABASE_URL` does not resolve — usually a public proxy URL used from the private network, or a `${{…}}` reference to the wrong service name. |
+| `/health` → `ECONNREFUSED` | The Postgres service is stopped, or the port is wrong (internal is 5432). |
+| `/health` → `28P01` | Password authentication failed — the reference points at a different database/role than the one holding the data. |
+| `/health` → `SELF_SIGNED_CERT_IN_CHAIN` / `no pg_hba.conf entry` | You are using the **public** URL without TLS. Append `?sslmode=require`, or use the private `DATABASE_URL`. |
 | `AADSTS50011` at Microsoft | Redirect URI in Entra ≠ `APP_BASE_URL/api/auth/entra/callback`. Check scheme, host, port, trailing path. |
 | Sign-in bounces back with "not registered here" | Account does not exist locally. Run `tools/grant-admin.ts` (or add it in `/admin/users`). |
 | Sign-in succeeds at Microsoft but the session never sticks | The public origin is not `https`, so the `Secure` session cookie is dropped. |

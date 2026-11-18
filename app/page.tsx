@@ -53,7 +53,10 @@ async function readHealth(): Promise<Health | null> {
       inspections: inspectionRow.count,
       activeUsers: userRow.count,
     };
-  } catch {
+  } catch (error) {
+    // The page degrades quietly for visitors; operators get the reason in the
+    // server log (and from GET /health).
+    console.error("[home] database unreachable:", error);
     return null;
   }
 }
@@ -69,10 +72,19 @@ async function SystemStrip() {
 
   if (!health) {
     return (
-      <p className="flex items-center gap-2 rounded-full border border-destructive/30 bg-destructive/5 px-3 py-1.5 text-xs text-destructive">
+      <p className="flex flex-wrap items-center gap-2 rounded-full border border-destructive/30 bg-destructive/5 px-3 py-1.5 text-xs text-destructive">
         <ShieldAlert className="size-3.5" aria-hidden />
-        Database unreachable — start Postgres with{" "}
-        <code className="font-mono">pnpm db:up</code>
+        {process.env.NODE_ENV === "production" ? (
+          <span>
+            Database unreachable — check <code className="font-mono">DATABASE_URL</code> and the
+            Postgres service.
+          </span>
+        ) : (
+          <span>
+            Database unreachable — start Postgres with{" "}
+            <code className="font-mono">pnpm db:up</code>
+          </span>
+        )}
       </p>
     );
   }
