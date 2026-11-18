@@ -51,6 +51,11 @@ if [ -n "${DEMO_DATABASE_URL:-}" ] && [ "${DEMO_DATABASE_URL}" = "${DATABASE_URL
   fail "DEMO_DATABASE_URL points at DATABASE_URL. The demo routes write to their database; refusing to start with them sharing one."
 fi
 
+# Time configuration is used by every report page. A malformed value 500s the
+# page (bad SCHOOL_TIMEZONE) or silently disables staleness (NaN
+# STALE_AFTER_HOURS), so refuse to boot instead.
+node scripts/check-env.mjs
+
 # Only the web server needs a public origin; migrations and one-off commands do
 # not. Railway injects RAILWAY_PUBLIC_DOMAIN for services with a public domain,
 # so APP_BASE_URL is only needed when a custom domain is in front of the app.

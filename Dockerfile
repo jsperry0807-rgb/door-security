@@ -47,11 +47,12 @@ RUN groupadd --system --gid 1001 nodejs \
 COPY --from=prod-deps --chown=nextjs:nodejs /app/node_modules ./node_modules
 COPY --from=builder   --chown=nextjs:nodejs /app/.next        ./.next
 
-# Runtime config, static assets, and the migration files read by the pre-deploy
-# step. `db/` contains no secrets.
+# Runtime config, static assets, the startup preflight scripts, and the
+# migration files read by the pre-deploy step. Neither directory holds secrets.
 COPY --chown=nextjs:nodejs package.json next.config.ts ./
 COPY --chown=nextjs:nodejs public ./public
 COPY --chown=nextjs:nodejs db ./db
+COPY --chown=nextjs:nodejs scripts ./scripts
 
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh

@@ -308,6 +308,8 @@ while the app loses the right to rewrite history.
 | `preflight: FATAL: DATABASE_URL is not set` | The variable is missing or references the wrong service name in `${{...}}`. |
 | `preflight: FATAL: DATABASE_URL points at MySQL/MariaDB` | This app needs PostgreSQL. Add the Postgres service and point `DATABASE_URL` at `${{Postgres.DATABASE_URL}}`; a MySQL URL cannot work (schema, migrations, triggers, driver). |
 | `preflight: FATAL: DEV_AUTH=1 ...` | Remove `DEV_AUTH` (or set `0`). The production image will not start with the shared-password provider. |
+| `preflight: FATAL: SCHOOL_TIMEZONE="..." is not a valid IANA timezone` | The value is not a zone name the runtime knows. Use an IANA name such as `America/Denver` or `America/New_York` (not an abbreviation like `MST`, and no trailing spaces). |
+| `preflight: FATAL: STALE_AFTER_HOURS="..." is not a positive number of hours` | The value must be a number greater than 0 (for example `24`, or `0.5` for thirty minutes). Anything else becomes `NaN` and silently disables the stale badge. |
 | `preflight: FATAL: No public origin` | Generate a Railway domain (Settings → Networking) so `RAILWAY_PUBLIC_DOMAIN` is injected, or set `APP_BASE_URL`. |
 | Deploy fails at pre-deploy | Migration error is in the deploy log. The old version keeps serving; fix forward, do not skip. |
 | Health check fails, logs show `ECONNREFUSED`/`ENOTFOUND` | Database not linked, or the reference points at the public URL with TLS requirements. Use `${{Postgres.DATABASE_URL}}`. |
@@ -320,7 +322,7 @@ while the app loses the right to rewrite history.
 | `/health` → `SELF_SIGNED_CERT_IN_CHAIN` / `no pg_hba.conf entry` | You are using the **public** URL without TLS. Append `?sslmode=require`, or use the private `DATABASE_URL`. |
 | `AADSTS50011` at Microsoft | Redirect URI in Entra ≠ the app's public origin + `/api/auth/entra/callback`. Check scheme, host, port, trailing path. |
 | Sign-in lands on `https://localhost:PORT/login` | Fixed: redirects are built from the configured public origin, not the request host (Railway's proxy can expose the container's internal `localhost:PORT`). If you still see it, the deployment is older than that fix. `/health` reports `publicOrigin`. |
-| `/login?error=entra-token` | The browser cannot say why; the server log can. Look for `[entra] token exchange rejected:` and its AADSTS code in the runtime logs. |
+| `/login?error=entra-token` | The browser cannot say why; the server log can. Look for `[entra] token exchange rejected:` and its AADSTS code in the runtime logs. If the logs are not handy, run `node tools/check-entra-credentials.mjs` with the same values locally — it performs the client-credentials grant and names the problem. |
 | `AADSTS7000215` in the log | Invalid client secret — the **Secret ID** was pasted instead of the secret **Value**. Create/copy the Value, update `ENTRA_CLIENT_SECRET`, redeploy. |
 | `AADSTS700016` / issuer mismatch in the log | `ENTRA_TENANT_ID` is not the directory that owns the app registration. |
 | Sign-in bounces back with "not registered here" | Account does not exist locally. Run `tools/grant-admin.ts` (or add it in `/admin/users`). |

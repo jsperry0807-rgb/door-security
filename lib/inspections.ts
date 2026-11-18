@@ -129,14 +129,19 @@ export async function createInspection(
   }
 
   // Same submission id already stored: return that row so a retried request
-  // still lands on the confirmation screen instead of an error.
+  // still lands on the confirmation screen instead of an error. The stored row
+  // wins over the request: a replay may name a different door or status, and
+  // the confirmation must describe what is actually in the database.
   const [existing] = await db
     .select({
       id: inspections.id,
       inspectedAt: inspections.inspectedAt,
       status: inspections.status,
+      doorCode: doors.code,
+      doorLabel: doors.label,
     })
     .from(inspections)
+    .innerJoin(doors, eq(doors.id, inspections.doorId))
     .where(eq(inspections.submissionId, input.submissionId))
     .limit(1);
 
@@ -148,8 +153,8 @@ export async function createInspection(
     ok: true,
     inspectionId: existing.id,
     inspectedAt: existing.inspectedAt,
-    doorCode: door.code,
-    doorLabel: door.label,
+    doorCode: existing.doorCode,
+    doorLabel: existing.doorLabel,
     status: existing.status,
     duplicate: true,
   };

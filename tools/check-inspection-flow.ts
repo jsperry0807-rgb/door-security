@@ -4,13 +4,14 @@
  *
  *   1. a valid submission is stored with a server timestamp
  *   2. resubmitting the same submissionId does not create a second row
- *   3. an unknown door code is refused
- *   4. a disabled door is refused
- *   5. an unknown status is refused
- *   6. the 21st submission within a minute is rate limited
+ *   3. replaying a submissionId with another door reports the stored row
+ *   4. an unknown door code is refused
+ *   5. a disabled door is refused
+ *   6. an unknown status is refused
+ *   7. the 21st submission within a minute is rate limited
  *
  * Temporary rows are removed afterwards (attempts and the temp door are not
- * append-only; the two real inspections are marked with a sentinel note).
+ * append-only; the real inspections are marked with a sentinel note).
  *
  *   pnpm tsx tools/check-inspection-flow.ts
  */
@@ -42,13 +43,19 @@ async function main(): Promise<void> {
 
   if (!user) throw new Error("run pnpm db:seed first");
 
-  const [door] = await db
+  const activeDoors = await db
     .select({ code: doors.code })
     .from(doors)
     .where(eq(doors.isActive, true))
-    .limit(1);
+    .orderBy(doors.code)
+    .limit(2);
+
+  const [door] = activeDoors;
 
   if (!door) throw new Error("no active doors; run pnpm db:seed");
+
+  const otherDoor = activeDoors[1];
+  if (!otherDoor) throw new Error("need two active doors for the replay check; run pnpm db:seed");
 
   // Clean slate for this user's attempt ledger so the limit test is honest.
   await db.delete(submissionAttempts).where(eq(submissionAttempts.userId, user.id));
@@ -102,7 +109,40 @@ async function main(): Promise<void> {
     detail: duplicate.ok ? `duplicate=${duplicate.duplicate}` : duplicate.error,
   });
 
-  // 3. unknown door
+  // 3. replay with a different door: the answer must describe the stored row,
+  // including its door, so the confirmation cannot name a door that was never
+  // written. The replay also submits the opposite status to make that visible.
+  const replaySubmissionId = randomUUID();
+  const stored = await createInspection({
+    doorCode: door.code,
+    status: "secured",
+    submissionId: replaySubmissionId,
+    userId: user.id,
+    note: SENTINEL,
+  });
+  const replayed = await createInspection({
+    doorCode: otherDoor.code,
+    status: "not_secured",
+    submissionId: replaySubmissionId,
+    userId: user.id,
+    note: SENTINEL,
+  });
+
+  checks.push({
+    name: "replay reports stored door",
+    ok:
+      stored.ok &&
+      replayed.ok &&
+      replayed.duplicate &&
+      replayed.inspectionId === stored.inspectionId &&
+      replayed.doorCode === door.code &&
+      replayed.status === stored.status,
+    detail: replayed.ok
+      ? `door=${replayed.doorCode} status=${replayed.status} duplicate=${replayed.duplicate}`
+      : replayed.error,
+  });
+
+  // 4. unknown door
   const unknown = await createInspection({
     doorCode: "NOT-A-DOOR",
     status: "secured",
@@ -115,7 +155,7 @@ async function main(): Promise<void> {
     detail: unknown.ok ? "accepted" : unknown.error,
   });
 
-  // 4. disabled door
+  // 5. disabled door
   const [tempDoor] = await db
     .insert(doors)
     .values({
@@ -138,7 +178,7 @@ async function main(): Promise<void> {
     detail: disabled.ok ? "accepted" : disabled.error,
   });
 
-  // 5. invalid status
+  // 6. invalid status
   const invalid = await createInspection({
     doorCode: door.code,
     // @ts-expect-error deliberately wrong to prove server-side validation
@@ -152,7 +192,7 @@ async function main(): Promise<void> {
     detail: invalid.ok ? "accepted" : invalid.error,
   });
 
-  // 6. rate limit
+  // 7. rate limit
   await db.delete(submissionAttempts).where(eq(submissionAttempts.userId, user.id));
   await db.insert(submissionAttempts).values(
     Array.from({ length: RATE_LIMIT_MAX }, () => ({ userId: user.id })),
