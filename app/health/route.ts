@@ -126,17 +126,30 @@ function deployment(): {
   entra: string;
   build: string | null;
 } {
-  const entraConfigured = Boolean(
-    process.env.ENTRA_CLIENT_ID &&
-      process.env.ENTRA_CLIENT_SECRET &&
-      process.env.ENTRA_TENANT_ID,
-  );
-
   return {
     publicOrigin: appBaseUrl(),
-    entra: entraConfigured ? "configured" : "unconfigured",
+    entra: entraState(),
     build: buildId(),
   };
+}
+
+const GUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * `secret-looks-like-id` is the most common Entra misconfiguration: the portal
+ * shows the secret ID beside the value, and the ID authenticates nothing. It
+ * produces AADSTS7000215 at the token endpoint.
+ */
+function entraState(): string {
+  const id = process.env.ENTRA_CLIENT_ID;
+  const secret = process.env.ENTRA_CLIENT_SECRET ?? "";
+  const tenant = process.env.ENTRA_TENANT_ID;
+
+  if (!id || !secret || !tenant) return "unconfigured";
+  if (GUID.test(secret.trim())) return "secret-looks-like-id";
+  if (secret !== secret.trim()) return "secret-has-whitespace";
+  return "configured";
 }
 
 let cachedBuildId: string | null | undefined;

@@ -170,6 +170,10 @@ are actually working:
 {"status":"degraded","database":"unreachable","schema":"unknown","code":"ECONNREFUSED"}
 ```
 
+`entra` reports `configured`, `unconfigured`, `secret-looks-like-id`, or
+`secret-has-whitespace`. The last two are the common copy-paste failures and
+produce `AADSTS7000215` at the token endpoint.
+
 Re-running migrations by hand (idempotent):
 
 ```powershell
@@ -314,6 +318,8 @@ while the app loses the right to rewrite history.
 | Deploy fails at pre-deploy | Migration error is in the deploy log. The old version keeps serving; fix forward, do not skip. |
 | Health check fails, logs show `ECONNREFUSED`/`ENOTFOUND` | Database not linked, or the reference points at the public URL with TLS requirements. Use `${{Postgres.DATABASE_URL}}`. |
 | Home shows "Database unreachable" | Open `/health` for the driver error code, then check `DATABASE_URL` (see the table below). |
+| `/health` → `entra: "secret-looks-like-id"` | `ENTRA_CLIENT_SECRET` is the secret **ID** (a GUID), not the secret **Value**. Create a new secret and copy the Value at creation; the portal only shows it once. |
+| `/health` → `entra: "secret-has-whitespace"` | The secret was pasted with a trailing space or newline; Microsoft rejects it. |
 | `/health` → `ENOTFOUND` | The host in `DATABASE_URL` does not resolve — usually a public proxy URL used from the private network, or a `${{…}}` reference to the wrong service name. |
 | `/health` → `ECONNREFUSED` | The Postgres service is stopped, or the port is wrong (internal is 5432). |
 | `/health` → `28P01` | Password authentication failed — the reference points at a different database/role than the one holding the data. |

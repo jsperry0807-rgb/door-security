@@ -92,6 +92,30 @@ if (rawStaleAfterHours === undefined) {
   ok = false;
 }
 
+/**
+ * Azure client secrets are ~40 characters containing `~` and `.`. A GUID in
+ * this variable is the *Secret ID*, shown next to the Value in the portal; it
+ * authenticates nothing and produces AADSTS7000215.
+ */
+const GUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const entraSecret = process.env.ENTRA_CLIENT_SECRET;
+
+if (entraSecret) {
+  if (GUID.test(entraSecret.trim())) {
+    console.warn(
+      "WARN: ENTRA_CLIENT_SECRET looks like a client-secret ID (GUID), not the secret Value. Sign-in will fail with AADSTS7000215 until it is replaced.",
+    );
+  }
+
+  if (entraSecret !== entraSecret.trim()) {
+    console.warn(
+      "WARN: ENTRA_CLIENT_SECRET has leading or trailing whitespace; Microsoft will reject it.",
+    );
+  }
+}
+
 if (!ok) {
   process.exit(1);
 }
