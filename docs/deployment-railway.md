@@ -150,17 +150,25 @@ deploy log:
    .../db/migrations`. A failing migration **blocks the release**; the previous
    container keeps serving.
 3. Container start: the entrypoint prints `preflight: public origin …` (or the
-   fatal reason), then Next starts.
+   fatal reason), runs `node db/migrate.mjs` again (idempotent — this is the
+   safety net for platforms that skip pre-deploy commands), then starts Next.
 4. Health check `GET /login` returns 200.
 
-The pre-deploy step only needs `DATABASE_URL`, so a first deploy can apply the
-schema before a domain exists. The **web server** needs a public origin —
+Migrations only need `DATABASE_URL`, so a first deploy can apply the schema
+before a domain exists. The **web server** needs a public origin —
 `APP_BASE_URL` if set, otherwise the injected `RAILWAY_PUBLIC_DOMAIN` — which is
 why the domain is generated in §2.
 
 The `/login` health check is deliberately cheap and database-independent for an
 anonymous visitor, so a slow database cannot put the service into a restart
-loop.
+loop. Use `GET /health` when you want to know whether the database and schema
+are actually working:
+
+```json
+{"status":"ok","database":"ok","schema":"ok","latencyMs":28}
+{"status":"degraded","database":"ok","schema":"missing","missing":["doors"],"code":"42P01"}
+{"status":"degraded","database":"unreachable","schema":"unknown","code":"ECONNREFUSED"}
+```
 
 Re-running migrations by hand (idempotent):
 
@@ -169,15 +177,14 @@ railway run --service door-security node db/migrate.mjs
 ```
 
 If your Railway plan does not run pre-deploy commands, the deploy log will have
-no pre-deploy phase. Fall back to migrating at boot by setting the service's
-start command to:
+no pre-deploy phase. Nothing is lost: the image also migrates at boot before
+serving (see step 3), so the schema is applied either way. The only difference
+is that a failing migration surfaces as a crash-looping container instead of a
+blocked release.
 
-```text
-node db/migrate.mjs && node node_modules/next/dist/bin/next start
-```
-
-That is safe with a single replica (the committed `railway.json` pins one), but
-it makes every restart run the migrator.
+`/health` is the quickest way to tell the two failure modes apart: `schema:
+"missing"` means the database is fine and the migration never ran; `database:
+"unreachable"` with a code means the connection is wrong.
 
 ## 5. Bootstrap the first data
 
@@ -233,7 +240,7 @@ replace values that already exist in the environment.
 | `/admin/doors` | Door list; click the plan to set marker positions |
 | `/admin/doors/print` | Labels whose QR decodes to `https://<your domain>/inspect?door=<code>` |
 | Scan one label with a phone | Opens that door preselected; submitting writes a real inspection |
-| `GET /health` | `{"status":"ok","database":"ok"}` — 503 plus a driver error code when the database is unreachable |
+| `GET /health` | `{"status":"ok","database":"ok","schema":"ok"}` — or 503 with `schema:"missing"` / a driver error code |
 | `pnpm db:verify` (with `DATABASE_URL` pointed at production) | Tables, indexes, and append-only triggers pass |
 
 Security headers come from `next.config.ts`; HSTS is only added in production,
@@ -308,6 +315,8 @@ while the app loses the right to rewrite history.
 | `/health` → `ENOTFOUND` | The host in `DATABASE_URL` does not resolve — usually a public proxy URL used from the private network, or a `${{…}}` reference to the wrong service name. |
 | `/health` → `ECONNREFUSED` | The Postgres service is stopped, or the port is wrong (internal is 5432). |
 | `/health` → `28P01` | Password authentication failed — the reference points at a different database/role than the one holding the data. |
+| `/health` → `schema: "missing"` | Connection is fine, migrations never ran. Redeploy (the image migrates at boot), or run `node db/migrate.mjs` against that `DATABASE_URL`. |
+| Home says "Database unreachable" but `/health` is `ok` | Should not happen after the schema check landed; if it does, check the runtime log line `[home] database unreachable:` for the real error. |
 | `/health` → `SELF_SIGNED_CERT_IN_CHAIN` / `no pg_hba.conf entry` | You are using the **public** URL without TLS. Append `?sslmode=require`, or use the private `DATABASE_URL`. |
 | `AADSTS50011` at Microsoft | Redirect URI in Entra ≠ `APP_BASE_URL/api/auth/entra/callback`. Check scheme, host, port, trailing path. |
 | Sign-in bounces back with "not registered here" | Account does not exist locally. Run `tools/grant-admin.ts` (or add it in `/admin/users`). |

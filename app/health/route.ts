@@ -6,10 +6,17 @@ import { getDb } from "@/lib/db";
 /**
  * Unauthenticated readiness probe for operators.
  *
+ * Two independent checks, because they fail for different reasons:
+ *
+ * - **connection**: can we reach the database at all? Reports the driver's
+ *   error code (`ENOTFOUND`, `ECONNREFUSED`, `28P01`, …).
+ * - **schema**: have migrations run? `select 1` succeeds against an empty
+ *   database, which is exactly how a missing `preDeployCommand` looks: healthy
+ *   connection, every page broken.
+ *
  * Deliberately **not** under `/api`: the proxy requires a session cookie for
  * every `/api` path, and someone debugging a broken deployment has no session
- * yet. It reports the driver's error code (`ENOTFOUND`, `ECONNREFUSED`,
- * `28P01`, …) but never the connection string, host, user, or password.
+ * yet. It never exposes the connection string, host, user, or password.
  *
  * Not used as Railway's health check on purpose: a database outage should not
  * put the app into a restart loop while the database is being fixed.
@@ -19,29 +26,95 @@ export async function GET(): Promise<Response> {
   await connection();
 
   const startedAt = Date.now();
+  const db = getDb();
 
   try {
-    await getDb().execute(sql`select 1`);
-    return Response.json(
-      { status: "ok", database: "ok", latencyMs: Date.now() - startedAt },
-      { headers: { "cache-control": "no-store" } },
-    );
+    await db.execute(sql`select 1`);
   } catch (error) {
     console.error("[health] database unreachable:", error);
 
-    return Response.json(
+    return json(
       {
         status: "degraded",
         database: "unreachable",
+        schema: "unknown",
         code: errorCode(error),
         latencyMs: Date.now() - startedAt,
       },
-      {
-        status: 503,
-        headers: { "cache-control": "no-store" },
-      },
+      503,
     );
   }
+
+  let missing: string[] = [];
+
+  try {
+    // to_regclass returns NULL instead of raising, so a missing schema is a
+    // reported state rather than another exception.
+    const result = await db.execute<{
+      doors: string | null;
+      inspections: string | null;
+      users: string | null;
+    }>(sql`
+      select
+        to_regclass('public.doors')       as doors,
+        to_regclass('public.inspections') as inspections,
+        to_regclass('public.users')       as users
+    `);
+
+    const row = result.rows[0];
+    missing = (["doors", "inspections", "users"] as const).filter(
+      (table) => !row?.[table],
+    );
+  } catch (error) {
+    console.error("[health] schema check failed:", error);
+
+    return json(
+      {
+        status: "degraded",
+        database: "ok",
+        schema: "unknown",
+        code: errorCode(error),
+        latencyMs: Date.now() - startedAt,
+      },
+      503,
+    );
+  }
+
+  if (missing.length > 0) {
+    console.error(
+      `[health] schema missing (${missing.join(", ")}); run migrations: node db/migrate.mjs`,
+    );
+
+    return json(
+      {
+        status: "degraded",
+        database: "ok",
+        schema: "missing",
+        missing,
+        code: "42P01",
+        hint: "Run `node db/migrate.mjs` against this DATABASE_URL, or enable the pre-deploy command.",
+        latencyMs: Date.now() - startedAt,
+      },
+      503,
+    );
+  }
+
+  return json(
+    {
+      status: "ok",
+      database: "ok",
+      schema: "ok",
+      latencyMs: Date.now() - startedAt,
+    },
+    200,
+  );
+}
+
+function json(body: unknown, status: number): Response {
+  return Response.json(body, {
+    status,
+    headers: { "cache-control": "no-store" },
+  });
 }
 
 function errorCode(error: unknown): string {

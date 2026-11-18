@@ -60,5 +60,8 @@ USER nextjs
 EXPOSE 3000
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
-# Railway injects PORT, which `next start` reads. Do not pass -p here.
-CMD ["node", "node_modules/next/dist/bin/next", "start"]
+# Apply pending migrations on boot, then serve. The boot-time run makes the
+# deployment correct even on plans where Railway's preDeployCommand is not
+# executed; migrations are idempotent, so running both is harmless. `exec` keeps
+# the server as PID 1 for signal handling.
+CMD ["sh", "-c", "node db/migrate.mjs && exec node node_modules/next/dist/bin/next start"]
