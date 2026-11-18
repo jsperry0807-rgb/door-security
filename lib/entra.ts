@@ -258,9 +258,15 @@ export async function resolveEntraUser(
     if (byOid.email.toLowerCase() !== claims.email) {
       // Object id matched but the email does not: treat as a mismatch rather than
       // silently renaming the account.
+      console.warn(
+        `[entra] identity mismatch: oid is linked to ${byOid.email}, token says ${claims.email}`,
+      );
       return { ok: false, error: "identity-mismatch" };
     }
     if (!byOid.isActive || byOid.deletedAt) {
+      console.warn(
+        `[entra] ${claims.email} signed in but the account is disabled or removed`,
+      );
       return { ok: false, error: "inactive" };
     }
     return {
@@ -282,8 +288,16 @@ export async function resolveEntraUser(
     .where(sql`lower(${users.email}) = ${claims.email}`)
     .limit(1);
 
-  if (!byEmail) return { ok: false, error: "unknown" };
+  if (!byEmail) {
+    console.warn(
+      `[entra] no local account for ${claims.email}. Add it first: pnpm tsx tools/grant-admin.ts "${claims.email}" "Full Name"`,
+    );
+    return { ok: false, error: "unknown" };
+  }
   if (!byEmail.isActive || byEmail.deletedAt) {
+    console.warn(
+      `[entra] ${claims.email} signed in but the account is disabled or removed`,
+    );
     return { ok: false, error: "inactive" };
   }
 
