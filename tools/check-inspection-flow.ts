@@ -1,0 +1,196 @@
+/**
+ * Exercises the inspection rules directly against the database, without a
+ * browser or a running server:
+ *
+ *   1. a valid submission is stored with a server timestamp
+ *   2. resubmitting the same submissionId does not create a second row
+ *   3. an unknown door code is refused
+ *   4. a disabled door is refused
+ *   5. an unknown status is refused
+ *   6. the 21st submission within a minute is rate limited
+ *
+ * Temporary rows are removed afterwards (attempts and the temp door are not
+ * append-only; the two real inspections are marked with a sentinel note).
+ *
+ *   pnpm tsx tools/check-inspection-flow.ts
+ */
+import { randomUUID } from "node:crypto";
+
+import { eq, sql } from "drizzle-orm";
+
+import { closeDb, getDb } from "../lib/db";
+import { createInspection, RATE_LIMIT_MAX } from "../lib/inspections";
+import { doors, inspections, submissionAttempts, users } from "../db/schema";
+
+try {
+  process.loadEnvFile(".env.local");
+} catch {
+  // Optional when the environment already has the values.
+}
+
+const SENTINEL = "flow-check";
+
+async function main(): Promise<void> {
+  const db = getDb();
+  const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
+
+  const [user] = await db
+    .select({ id: users.id, email: users.email })
+    .from(users)
+    .where(sql`lower(${users.email}) = 'reporter@example.edu'`)
+    .limit(1);
+
+  if (!user) throw new Error("run pnpm db:seed first");
+
+  const [door] = await db
+    .select({ code: doors.code })
+    .from(doors)
+    .where(eq(doors.isActive, true))
+    .limit(1);
+
+  if (!door) throw new Error("no active doors; run pnpm db:seed");
+
+  // Clean slate for this user's attempt ledger so the limit test is honest.
+  await db.delete(submissionAttempts).where(eq(submissionAttempts.userId, user.id));
+
+  async function countInspections(): Promise<number> {
+    const [row] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(inspections)
+      .where(eq(inspections.userId, user.id));
+    return row.count;
+  }
+
+  // 1. valid submission
+  const submissionId = randomUUID();
+  const before = await countInspections();
+  const first = await createInspection({
+    doorCode: door.code,
+    status: "secured",
+    submissionId,
+    userId: user.id,
+    note: SENTINEL,
+  });
+  const after = await countInspections();
+
+  checks.push({
+    name: "valid submission stored",
+    ok: first.ok && !first.duplicate && after === before + 1,
+    detail: first.ok
+      ? `${first.inspectionId.slice(0, 8)}… at ${first.inspectedAt.toISOString()}`
+      : first.error,
+  });
+
+  // 2. duplicate submission id
+  const duplicate = await createInspection({
+    doorCode: door.code,
+    status: "secured",
+    submissionId,
+    userId: user.id,
+    note: SENTINEL,
+  });
+  const afterDuplicate = await countInspections();
+
+  checks.push({
+    name: "duplicate submit is absorbed",
+    ok:
+      duplicate.ok &&
+      duplicate.duplicate &&
+      afterDuplicate === after &&
+      duplicate.inspectionId ===
+        (first.ok ? first.inspectionId : ""),
+    detail: duplicate.ok ? `duplicate=${duplicate.duplicate}` : duplicate.error,
+  });
+
+  // 3. unknown door
+  const unknown = await createInspection({
+    doorCode: "NOT-A-DOOR",
+    status: "secured",
+    submissionId: randomUUID(),
+    userId: user.id,
+  });
+  checks.push({
+    name: "unknown door refused",
+    ok: !unknown.ok && unknown.error === "unknown-door",
+    detail: unknown.ok ? "accepted" : unknown.error,
+  });
+
+  // 4. disabled door
+  const [tempDoor] = await db
+    .insert(doors)
+    .values({
+      code: `TMP-${randomUUID().slice(0, 8)}`,
+      label: "Temporary disabled door",
+      floorId: (await db.select({ id: sql<string>`id` }).from(sql`floors`).limit(1))[0]!.id,
+      isActive: false,
+    })
+    .returning({ id: doors.id, code: doors.code });
+
+  const disabled = await createInspection({
+    doorCode: tempDoor.code,
+    status: "not_secured",
+    submissionId: randomUUID(),
+    userId: user.id,
+  });
+  checks.push({
+    name: "disabled door refused",
+    ok: !disabled.ok && disabled.error === "inactive-door",
+    detail: disabled.ok ? "accepted" : disabled.error,
+  });
+
+  // 5. invalid status
+  const invalid = await createInspection({
+    doorCode: door.code,
+    // @ts-expect-error deliberately wrong to prove server-side validation
+    status: "open",
+    submissionId: randomUUID(),
+    userId: user.id,
+  });
+  checks.push({
+    name: "unknown status refused",
+    ok: !invalid.ok && invalid.error === "invalid-status",
+    detail: invalid.ok ? "accepted" : invalid.error,
+  });
+
+  // 6. rate limit
+  await db.delete(submissionAttempts).where(eq(submissionAttempts.userId, user.id));
+  await db.insert(submissionAttempts).values(
+    Array.from({ length: RATE_LIMIT_MAX }, () => ({ userId: user.id })),
+  );
+
+  const limited = await createInspection({
+    doorCode: door.code,
+    status: "secured",
+    submissionId: randomUUID(),
+    userId: user.id,
+  });
+  checks.push({
+    name: `rate limit at ${RATE_LIMIT_MAX}/min`,
+    ok: !limited.ok && limited.error === "rate-limited",
+    detail: limited.ok ? "accepted" : limited.error,
+  });
+
+  for (const check of checks) {
+    console.log(`${check.ok ? "PASS" : "FAIL"}  ${check.name.padEnd(30)} ${check.detail}`);
+  }
+
+  // Cleanup: temp door and the attempt ledger are safe to delete; the
+  // inspections themselves stay (append-only) and are tagged with a note.
+  await db.delete(doors).where(eq(doors.id, tempDoor.id));
+  await db.delete(submissionAttempts).where(eq(submissionAttempts.userId, user.id));
+
+  const failed = checks.filter((check) => !check.ok).length;
+  if (failed > 0) {
+    console.error(`\n${failed} failure(s).`);
+    process.exitCode = 1;
+  } else {
+    console.log(`\nInspection flow OK. (${SENTINEL} inspections are left in history by design.)`);
+  }
+}
+
+main()
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(closeDb);

@@ -1,0 +1,13 @@
+# Keep container files LF-only. A CRLF shebang in docker-entrypoint.sh breaks
+# `sh` inside the Linux image, and it only shows up after a Windows checkout.
+* text=auto
+*.sh text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+
+# Binary assets
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.ico binary
+*.pdf binary

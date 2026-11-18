@@ -1,0 +1,22 @@
+{
+  "floors": [
+    {
+      "id": "ects-main",
+      "name": "ECTS Main Hallway",
+      "building": "ECTS",
+      "asset": "/floorplans/ects-hallway-native.jpg",
+      "width": 1012,
+      "height": 812,
+      "aspect": 1.2463,
+      "markerSpace": "normalized 0..1, origin top-left, x right / y down",
+      "source": {
+        "file": "ECTS Hallwway Color Map.pdf",
+        "page": 1,
+        "kind": "raster (single JPEG, DCTDecode)",
+        "nativeWidth": 1012,
+        "nativeHeight": 812,
+        "sha256_16": "2d03376a93243417"
+      }
+    }
+  ]
+}

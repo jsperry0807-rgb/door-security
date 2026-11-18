@@ -1,0 +1,38 @@
+# Keep the build context small and never bake local state or secrets into an image.
+
+node_modules
+.next
+out
+build
+
+.git
+.gitignore
+.idea
+.vscode
+
+# Secrets: .env.example is a template, everything else may hold real values.
+.env*
+!.env.example
+
+# Local artifacts
+*.log
+.tsbuildinfo
+*.tsbuildinfo
+test-results
+playwright-report
+blob-report
+.shots
+backups
+.venv-tools
+
+# Not needed to build or run the app
+docs
+assets
+tests
+tools
+playwright.config.ts
+eslint.config.mjs
+components.json
+docker-compose.yml
+README.md
+AGENTS.md

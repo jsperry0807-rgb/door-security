@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: door-security-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: door_security
+      POSTGRES_PASSWORD: door_security_dev
+      POSTGRES_DB: door_security
+    ports:
+      # 5434 on the host: 5432/5433 are blocked by Hyper-V port reservations here.
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U door_security -d door_security"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  db_data:
