@@ -1,6 +1,7 @@
 import { NextResponse, connection } from "next/server";
 
 import { appBaseUrl } from "@/lib/base-url";
+import { safeInternalPath } from "@/lib/safe-redirect";
 import {
   ENTRA_COOKIE_MAX_AGE,
   ENTRA_NEXT_COOKIE,
@@ -40,9 +41,7 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   const nextParam = new URL(request.url).searchParams.get("next") ?? "/";
-  const next = nextParam.startsWith("/") && !nextParam.startsWith("//")
-    ? nextParam
-    : "/";
+  const next = safeInternalPath(nextParam);
 
   // The redirect_uri must be the public origin. If this line shows a different
   // host than the address bar, the request reached an unexpected instance and

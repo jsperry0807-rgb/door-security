@@ -30,10 +30,12 @@ export async function GET(): Promise<Response> {
   await connection();
 
   const startedAt = Date.now();
-  const db = getDb();
 
+  // getDb() caches its pool, so resolving it twice is free; keeping the first
+  // call inside the try means a missing DATABASE_URL reports as unreachable
+  // instead of throwing a 500 before any JSON is produced.
   try {
-    await db.execute(sql`select 1`);
+    await getDb().execute(sql`select 1`);
   } catch (error) {
     console.error("[health] database unreachable:", error);
 
@@ -55,7 +57,7 @@ export async function GET(): Promise<Response> {
   try {
     // to_regclass returns NULL instead of raising, so a missing schema is a
     // reported state rather than another exception.
-    const result = await db.execute<{
+    const result = await getDb().execute<{
       doors: string | null;
       inspections: string | null;
       users: string | null;

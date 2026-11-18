@@ -11,6 +11,7 @@ import {
   resolveEntraUser,
 } from "@/lib/entra";
 import { appBaseUrl } from "@/lib/base-url";
+import { safeInternalPath } from "@/lib/safe-redirect";
 import {
   createSession,
   sessionCookieOptions,
@@ -56,8 +57,7 @@ export async function GET(request: Request): Promise<Response> {
   const verifier = cookieStore.get(ENTRA_VERIFIER_COOKIE)?.value ?? "";
   const nonce = cookieStore.get(ENTRA_NONCE_COOKIE)?.value ?? "";
   const nextCookie = cookieStore.get(ENTRA_NEXT_COOKIE)?.value ?? "/";
-  const next =
-    nextCookie.startsWith("/") && !nextCookie.startsWith("//") ? nextCookie : "/";
+  const next = safeInternalPath(nextCookie);
 
   function fail(reason: keyof typeof FAILURE_REDIRECTS): NextResponse {
     const response = NextResponse.redirect(

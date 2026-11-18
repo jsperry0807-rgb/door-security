@@ -11,6 +11,7 @@
  * `MIGRATION_DATABASE_URL` overrides `DATABASE_URL` for the two-role setup in
  * docs/operations.md (owner applies DDL, the app connects with fewer rights).
  */
+import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -47,9 +48,32 @@ const pool = new Pool({
   application_name: "door-security-migrate",
 });
 
+/**
+ * Migrations run on every container boot as well as in the pre-deploy step.
+ * During a rolling deploy two containers can overlap, so serialise them with a
+ * session-level advisory lock. The lock is released if the process dies.
+ */
+const MIGRATION_LOCK_KEY = 7_364_211;
+
 try {
-  await migrate(drizzle({ client: pool }), { migrationsFolder });
-  console.log(`Migrations applied from ${migrationsFolder}`);
+  const files = readdirSync(migrationsFolder).filter((name) =>
+    name.endsWith(".sql"),
+  );
+  console.log(
+    `Applying migrations from ${migrationsFolder} (${files.length} file(s))…`,
+  );
+
+  await pool.query("select pg_advisory_lock($1)", [MIGRATION_LOCK_KEY]);
+
+  try {
+    await migrate(drizzle({ client: pool }), { migrationsFolder });
+  } finally {
+    await pool
+      .query("select pg_advisory_unlock($1)", [MIGRATION_LOCK_KEY])
+      .catch(() => {});
+  }
+
+  console.log("Migrations up to date.");
 } catch (error) {
   console.error("Migration failed:", error);
   process.exitCode = 1;

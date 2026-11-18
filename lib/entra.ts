@@ -196,6 +196,14 @@ export async function completeEntraSignIn(
       "Unknown user";
 
     if (!oid || !email) {
+      console.error(
+        "[entra] id token is missing claims; oid:",
+        oid ?? "(missing)",
+        "email:",
+        email ?? "(missing)",
+        "| claims present:",
+        Object.keys(payload).join(", "),
+      );
       return { ok: false, error: "invalid-token" };
     }
 

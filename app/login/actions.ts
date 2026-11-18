@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 
 import { getDb } from "@/lib/db";
 import { verifyDevCredentials } from "@/lib/dev-auth";
+import { safeInternalPath } from "@/lib/safe-redirect";
 import {
   SESSION_COOKIE,
   createSession,
@@ -15,10 +16,7 @@ import {
 import { users } from "@/db/schema";
 
 function safeNext(value: FormDataEntryValue | null): string {
-  const next = typeof value === "string" ? value : "";
-  // Only same-origin relative paths; never an absolute or protocol-relative URL.
-  if (!next.startsWith("/") || next.startsWith("//")) return "/";
-  return next;
+  return safeInternalPath(typeof value === "string" ? value : "");
 }
 
 /**
