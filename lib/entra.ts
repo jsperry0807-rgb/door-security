@@ -4,6 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { eq, sql } from "drizzle-orm";
 
 import { getDb } from "./db";
+import { appBaseUrl } from "./base-url";
 import { users } from "../db/schema";
 
 /**
@@ -39,10 +40,7 @@ export function entraConfig(): EntraConfig {
   const clientId = process.env.ENTRA_CLIENT_ID ?? "";
   const clientSecret = process.env.ENTRA_CLIENT_SECRET ?? "";
   const tenantId = process.env.ENTRA_TENANT_ID ?? "";
-  const baseUrl = (process.env.APP_BASE_URL ?? "http://localhost:3000").replace(
-    /\/$/,
-    "",
-  );
+  const baseUrl = appBaseUrl();
 
   const issuer = `https://login.microsoftonline.com/${tenantId}/v2.0`;
   const configured = Boolean(clientId && clientSecret && tenantId);

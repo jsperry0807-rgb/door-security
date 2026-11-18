@@ -78,17 +78,20 @@ template.
    default.)
 
 4. **Settings → Networking → Generate Domain** to get the public URL, e.g.
-   `https://door-security-production-1234.up.railway.app`.
-5. Set `APP_BASE_URL` to that origin — `https://`, no trailing slash — and
-   redeploy. Do this **before** printing any QR labels: the labels encode
-   `APP_BASE_URL`.
+   `https://door-security-production-1234.up.railway.app`. Railway injects
+   `RAILWAY_PUBLIC_DOMAIN` for services with a domain, so the app uses that
+   origin automatically — no variable to copy.
+5. Only if you front the app with a **custom domain**, set `APP_BASE_URL` to it
+   (`https://`, no trailing slash). Do this **before** printing QR labels:
+   labels encode the public origin, and `RAILWAY_PUBLIC_DOMAIN` is the
+   `railway.app` hostname, not your vanity domain.
 
 ### Variables
 
 | Variable | Required | Value |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | `${{Postgres.DATABASE_URL}}` (private network) |
-| `APP_BASE_URL` | yes | `https://<your domain>` — the QR/link origin; the web server refuses to start without it |
+| `APP_BASE_URL` | no | Optional override for the public origin. Defaults to `https://$RAILWAY_PUBLIC_DOMAIN`, which is what a Railway-generated domain needs; set it when a custom domain serves the app |
 | `SCHOOL_TIMEZONE` | yes | `America/Denver` (IANA name; report ranges are local dates) |
 | `STALE_AFTER_HOURS` | no | `24` by default |
 | `DEV_AUTH` | yes | `0` — the container refuses `1` |
@@ -100,6 +103,10 @@ template.
 
 Do **not** set `PORT`, `NODE_ENV`, or a local `postgres://...:5433/...` URL.
 Railway injects `PORT`; the image sets `NODE_ENV=production`.
+
+**Postgres only.** The schema, migrations, and append-only triggers are
+PostgreSQL SQL, and the driver is `node-postgres`. A `mysql://` URL is rejected
+at startup with an explanation; add the Postgres service instead.
 
 `AUTH_SECRET` does not exist in this app: sessions are opaque random tokens in
 Postgres, re-checked against the user row on every request.
@@ -125,8 +132,10 @@ Then:
 - **Overview → Directory (tenant) ID** → `ENTRA_TENANT_ID`.
 - **Overview → Application (client) ID** → `ENTRA_CLIENT_ID`.
 
-The redirect URI must match `APP_BASE_URL` exactly, including scheme and path.
-A mismatch fails at Microsoft with `AADSTS50011` before the app sees anything.
+The redirect URI must match the app's public origin exactly, including scheme
+and path: `APP_BASE_URL` if you set it, otherwise
+`https://$RAILWAY_PUBLIC_DOMAIN`. A mismatch fails at Microsoft with
+`AADSTS50011` before the app sees anything.
 
 Accounts are **not** auto-provisioned: an unknown email is refused. Create the
 first administrator in §5.
@@ -140,14 +149,14 @@ deploy log:
 2. **Pre-deploy:** `node db/migrate.mjs` → `Migrations applied from
    .../db/migrations`. A failing migration **blocks the release**; the previous
    container keeps serving.
-3. Container start: the entrypoint prints `preflight: database configuration ok`
-   or the fatal reason, then Next starts.
+3. Container start: the entrypoint prints `preflight: public origin …` (or the
+   fatal reason), then Next starts.
 4. Health check `GET /login` returns 200.
 
 The pre-deploy step only needs `DATABASE_URL`, so a first deploy can apply the
-schema before the domain and Entra registration exist. The **web server** is the
-part that refuses to start without `APP_BASE_URL`, which is why the domain is
-generated first in §2.
+schema before a domain exists. The **web server** needs a public origin —
+`APP_BASE_URL` if set, otherwise the injected `RAILWAY_PUBLIC_DOMAIN` — which is
+why the domain is generated in §2.
 
 The `/login` health check is deliberately cheap and database-independent for an
 anonymous visitor, so a slow database cannot put the service into a restart
@@ -289,14 +298,17 @@ while the app loses the right to rewrite history.
 | --- | --- |
 | Build fails: `ERR_PNPM_OUTDATED_LOCKFILE` | `package.json` changed without the lockfile. Run `pnpm install` locally, commit `pnpm-lock.yaml`. |
 | `preflight: FATAL: DATABASE_URL is not set` | The variable is missing or references the wrong service name in `${{...}}`. |
+| `preflight: FATAL: DATABASE_URL points at MySQL/MariaDB` | This app needs PostgreSQL. Add the Postgres service and point `DATABASE_URL` at `${{Postgres.DATABASE_URL}}`; a MySQL URL cannot work (schema, migrations, triggers, driver). |
 | `preflight: FATAL: DEV_AUTH=1 ...` | Remove `DEV_AUTH` (or set `0`). The production image will not start with the shared-password provider. |
+| `preflight: FATAL: No public origin` | Generate a Railway domain (Settings → Networking) so `RAILWAY_PUBLIC_DOMAIN` is injected, or set `APP_BASE_URL`. |
 | Deploy fails at pre-deploy | Migration error is in the deploy log. The old version keeps serving; fix forward, do not skip. |
 | Health check fails, logs show `ECONNREFUSED`/`ENOTFOUND` | Database not linked, or the reference points at the public URL with TLS requirements. Use `${{Postgres.DATABASE_URL}}`. |
 | `AADSTS50011` at Microsoft | Redirect URI in Entra ≠ `APP_BASE_URL/api/auth/entra/callback`. Check scheme, host, port, trailing path. |
 | Sign-in bounces back with "not registered here" | Account does not exist locally. Run `tools/grant-admin.ts` (or add it in `/admin/users`). |
-| Sign-in succeeds at Microsoft but the session never sticks | `APP_BASE_URL` is not `https`, so the `Secure` session cookie is dropped. |
+| Sign-in succeeds at Microsoft but the session never sticks | The public origin is not `https`, so the `Secure` session cookie is dropped. |
 | `relation "inspections" does not exist` | Migrations never ran; check the pre-deploy step output. |
-| QR label opens `localhost:3000` | It was generated before `APP_BASE_URL` was set. Fix the variable, redeploy, reprint. |
+| QR label opens `localhost:3000` | Either it was generated before a domain existed, or `APP_BASE_URL` still points at localhost. Fix, redeploy, reprint. |
+| QR label opens the `railway.app` hostname but you use a custom domain | Set `APP_BASE_URL` to the custom domain and reprint — `RAILWAY_PUBLIC_DOMAIN` is the generated hostname, not your vanity domain. |
 | 502 after a successful build | The process died at startup; read the entrypoint output (`preflight`) first. |
 | `/demo` says not configured | Expected: `DEMO_DATABASE_URL` is unset by design in this deployment. |
 

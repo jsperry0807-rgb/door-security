@@ -70,9 +70,10 @@ The short version:
 
 1. Push the repository to GitHub and deploy it in Railway with a Postgres
    service.
-2. Set `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `APP_BASE_URL` (the final
-   `https://` origin — QR codes encode it), `DEV_AUTH=0`, and the three
-   `ENTRA_*` variables.
+2. Set `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `DEV_AUTH=0`, and the three
+   `ENTRA_*` variables. Generate a domain and the public origin is picked up
+   automatically from `RAILWAY_PUBLIC_DOMAIN`; set `APP_BASE_URL` only when a
+   custom domain serves the app (QR codes encode it).
 3. Bootstrap the database once: `SEED_SAMPLE_DATA=0 SEED_DEMO_ACCOUNTS=0 pnpm
    db:seed` for the floor and permission catalog, `pnpm db:import-doors` for
    real doors, then `pnpm tsx tools/grant-admin.ts` for the first administrator.

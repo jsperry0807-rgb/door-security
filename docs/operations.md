@@ -12,7 +12,7 @@ by whoever holds the deployment, not just the original author.
 | `DATABASE_URL` | Postgres connection | Use a dedicated database and role |
 | `MIGRATION_DATABASE_URL` | Owner connection for migrations | Optional; defaults to `DATABASE_URL` |
 | `DEMO_DATABASE_URL` | Separate database for `/demo` | Optional; unset disables the public showcase |
-| `APP_BASE_URL` | Origin embedded in QR codes | Must be the real public URL before printing labels |
+| `APP_BASE_URL` | Origin embedded in QR codes and the Entra redirect URI | Optional on Railway (`RAILWAY_PUBLIC_DOMAIN` is used automatically); set it when a custom domain serves the app |
 | `SCHOOL_TIMEZONE` | Report date interpretation | IANA name, e.g. `America/Denver` |
 | `STALE_AFTER_HOURS` | Staleness threshold | Default 24 |
 | `DEV_AUTH` | Enables local password sign-in | **Must be unset or `0` in production** |

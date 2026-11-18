@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import QRCode from "qrcode";
 
 import { guarded, requirePermission } from "@/lib/authz";
+import { appBaseUrl } from "@/lib/base-url";
 import { getDoorAdmin } from "@/lib/doors";
 
 /**
@@ -23,8 +24,8 @@ export async function GET(
       return NextResponse.json({ error: "Door not found" }, { status: 404 });
     }
 
-    const base = process.env.APP_BASE_URL ?? "http://localhost:3000";
-    const target = `${base.replace(/\/$/, "")}/inspect?door=${encodeURIComponent(door.code)}`;
+    const base = appBaseUrl();
+    const target = `${base}/inspect?door=${encodeURIComponent(door.code)}`;
 
     const svg = await QRCode.toString(target, {
       type: "svg",

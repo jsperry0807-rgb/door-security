@@ -28,6 +28,13 @@ if (!connectionString) {
   process.exit(1);
 }
 
+if (/^(mysql|mysql2|mariadb):\/\//i.test(connectionString)) {
+  console.error(
+    "DATABASE_URL points at MySQL/MariaDB. This app is PostgreSQL-only: the schema, migrations, and append-only triggers are Postgres SQL. Use a Postgres service.",
+  );
+  process.exit(1);
+}
+
 const migrationsFolder = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "migrations",
