@@ -27,6 +27,13 @@ export async function GET(request: Request): Promise<Response> {
     ? nextParam
     : "/";
 
+  // The redirect_uri must be the public origin. If this line shows a different
+  // host than the address bar, the request reached an unexpected instance and
+  // Microsoft will send the browser back there.
+  console.info(
+    `[entra] authorize request origin=${new URL(request.url).origin} redirect_uri=${config.redirectUri}`,
+  );
+
   const { url, state, verifier, nonce } = beginEntraSignIn(config);
   const response = NextResponse.redirect(url);
 
