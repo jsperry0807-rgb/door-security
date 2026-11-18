@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { connection } from "next/server";
 
+import { appBaseUrl } from "@/lib/base-url";
 import { getDb } from "@/lib/db";
 
 /**
@@ -39,6 +40,7 @@ export async function GET(): Promise<Response> {
         database: "unreachable",
         schema: "unknown",
         code: errorCode(error),
+        ...deployment(),
         latencyMs: Date.now() - startedAt,
       },
       503,
@@ -74,6 +76,7 @@ export async function GET(): Promise<Response> {
         database: "ok",
         schema: "unknown",
         code: errorCode(error),
+        ...deployment(),
         latencyMs: Date.now() - startedAt,
       },
       503,
@@ -93,6 +96,7 @@ export async function GET(): Promise<Response> {
         missing,
         code: "42P01",
         hint: "Run `node db/migrate.mjs` against this DATABASE_URL, or enable the pre-deploy command.",
+        ...deployment(),
         latencyMs: Date.now() - startedAt,
       },
       503,
@@ -104,10 +108,25 @@ export async function GET(): Promise<Response> {
       status: "ok",
       database: "ok",
       schema: "ok",
+      ...deployment(),
       latencyMs: Date.now() - startedAt,
     },
     200,
   );
+}
+
+/** Non-secret configuration facts that explain redirect and sign-in problems. */
+function deployment(): { publicOrigin: string; entra: string } {
+  const entraConfigured = Boolean(
+    process.env.ENTRA_CLIENT_ID &&
+      process.env.ENTRA_CLIENT_SECRET &&
+      process.env.ENTRA_TENANT_ID,
+  );
+
+  return {
+    publicOrigin: appBaseUrl(),
+    entra: entraConfigured ? "configured" : "unconfigured",
+  };
 }
 
 function json(body: unknown, status: number): Response {

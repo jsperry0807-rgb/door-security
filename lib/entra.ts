@@ -160,11 +160,20 @@ export async function completeEntraSignIn(
       cache: "no-store",
     });
     token = (await response.json()) as TokenResponse;
-  } catch {
+  } catch (error) {
+    console.error("[entra] token endpoint request failed:", error);
     return { ok: false, error: "token-exchange-failed" };
   }
 
   if (!token.id_token) {
+    // AADSTS codes land here: invalid client secret (AADSTS7000215), redirect
+    // URI mismatch (AADSTS50011), wrong tenant (AADSTS700016), and so on. The
+    // browser only sees `entra-token`, so this log line is the diagnosis.
+    console.error(
+      "[entra] token exchange rejected:",
+      token.error ?? "(no error code)",
+      token.error_description ?? "(no description)",
+    );
     return { ok: false, error: "token-exchange-failed" };
   }
 
@@ -191,7 +200,10 @@ export async function completeEntraSignIn(
     }
 
     return { ok: true, claims: { oid, email, name } };
-  } catch {
+  } catch (error) {
+    // Signature, issuer, audience, expiry, or nonce failed. Log the reason; the
+    // browser only sees `entra-token`.
+    console.error("[entra] id token verification failed:", error);
     return { ok: false, error: "invalid-token" };
   }
 }
