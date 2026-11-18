@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { sql } from "drizzle-orm";
 import { connection } from "next/server";
 
@@ -116,7 +119,11 @@ export async function GET(): Promise<Response> {
 }
 
 /** Non-secret configuration facts that explain redirect and sign-in problems. */
-function deployment(): { publicOrigin: string; entra: string } {
+function deployment(): {
+  publicOrigin: string;
+  entra: string;
+  build: string | null;
+} {
   const entraConfigured = Boolean(
     process.env.ENTRA_CLIENT_ID &&
       process.env.ENTRA_CLIENT_SECRET &&
@@ -126,7 +133,26 @@ function deployment(): { publicOrigin: string; entra: string } {
   return {
     publicOrigin: appBaseUrl(),
     entra: entraConfigured ? "configured" : "unconfigured",
+    build: buildId(),
   };
+}
+
+let cachedBuildId: string | null | undefined;
+
+/** The deployed build id, so an answer to "is my fix live?" needs no guesswork. */
+function buildId(): string | null {
+  if (cachedBuildId !== undefined) return cachedBuildId;
+
+  try {
+    cachedBuildId = readFileSync(
+      path.join(process.cwd(), ".next", "BUILD_ID"),
+      "utf8",
+    ).trim();
+  } catch {
+    cachedBuildId = null;
+  }
+
+  return cachedBuildId;
 }
 
 function json(body: unknown, status: number): Response {
