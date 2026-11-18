@@ -319,7 +319,7 @@ while the app loses the right to rewrite history.
 | Home says "Database unreachable" but `/health` is `ok` | Should not happen after the schema check landed; if it does, check the runtime log line `[home] database unreachable:` for the real error. |
 | `/health` → `SELF_SIGNED_CERT_IN_CHAIN` / `no pg_hba.conf entry` | You are using the **public** URL without TLS. Append `?sslmode=require`, or use the private `DATABASE_URL`. |
 | `AADSTS50011` at Microsoft | Redirect URI in Entra ≠ the app's public origin + `/api/auth/entra/callback`. Check scheme, host, port, trailing path. |
-| Sign-in lands on `https://localhost:8080/login` | Either `APP_BASE_URL` is still a localhost value (delete it on Railway, or set the real domain), or you are signing in on a local instance. `/health` reports `publicOrigin` — it must be the public `https://` domain. |
+| Sign-in lands on `https://localhost:PORT/login` | Fixed: redirects are built from the configured public origin, not the request host (Railway's proxy can expose the container's internal `localhost:PORT`). If you still see it, the deployment is older than that fix. `/health` reports `publicOrigin`. |
 | `/login?error=entra-token` | The browser cannot say why; the server log can. Look for `[entra] token exchange rejected:` and its AADSTS code in the runtime logs. |
 | `AADSTS7000215` in the log | Invalid client secret — the **Secret ID** was pasted instead of the secret **Value**. Create/copy the Value, update `ENTRA_CLIENT_SECRET`, redeploy. |
 | `AADSTS700016` / issuer mismatch in the log | `ENTRA_TENANT_ID` is not the directory that owns the app registration. |

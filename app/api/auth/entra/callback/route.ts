@@ -10,6 +10,7 @@ import {
   entraConfig,
   resolveEntraUser,
 } from "@/lib/entra";
+import { appBaseUrl } from "@/lib/base-url";
 import {
   createSession,
   sessionCookieOptions,
@@ -28,14 +29,20 @@ export async function GET(request: Request): Promise<Response> {
   const config = entraConfig();
   const url = new URL(request.url);
 
+  // Redirects are built from the configured public origin, never from
+  // `request.url`: behind Railway's proxy the request host can be the
+  // container's internal address (localhost:PORT), which would send the
+  // browser somewhere that is not the app.
+  const origin = appBaseUrl();
+
   if (!config.configured) {
-    return NextResponse.redirect(new URL("/login?error=entra-unavailable", url));
+    return NextResponse.redirect(
+      new URL("/login?error=entra-unavailable", origin),
+    );
   }
 
   if (url.searchParams.get("error")) {
-    return NextResponse.redirect(
-      new URL("/login?error=entra-cancelled", url),
-    );
+    return NextResponse.redirect(new URL("/login?error=entra-cancelled", origin));
   }
 
   const cookieStore = await cookies();
@@ -50,7 +57,7 @@ export async function GET(request: Request): Promise<Response> {
 
   function fail(reason: keyof typeof FAILURE_REDIRECTS): NextResponse {
     const response = NextResponse.redirect(
-      new URL(`/login?error=${FAILURE_REDIRECTS[reason]}`, url),
+      new URL(`/login?error=${FAILURE_REDIRECTS[reason]}`, origin),
     );
     for (const name of [
       ENTRA_STATE_COOKIE,
@@ -83,7 +90,7 @@ export async function GET(request: Request): Promise<Response> {
   const { token, expires } = await createSession(resolution.userId);
   const options = sessionCookieOptions(expires);
 
-  const response = NextResponse.redirect(new URL(next, url));
+  const response = NextResponse.redirect(new URL(next, origin));
   response.cookies.set({
     name: options.name,
     value: token,

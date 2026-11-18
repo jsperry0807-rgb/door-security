@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { appBaseUrl } from "@/lib/base-url";
 import { SESSION_COOKIE } from "@/lib/session-constants";
 
 /**
@@ -38,7 +39,7 @@ export function proxy(request: NextRequest) {
     );
   }
 
-  const loginUrl = new URL("/login", request.url);
+  const loginUrl = new URL("/login", appBaseUrl());
   loginUrl.searchParams.set("next", `${pathname}${search}`);
   return NextResponse.redirect(loginUrl);
 }

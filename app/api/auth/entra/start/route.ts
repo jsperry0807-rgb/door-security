@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { appBaseUrl } from "@/lib/base-url";
 import {
   ENTRA_COOKIE_MAX_AGE,
   ENTRA_NEXT_COOKIE,
@@ -18,7 +19,7 @@ export async function GET(request: Request): Promise<Response> {
   const config = entraConfig();
   if (!config.configured) {
     return NextResponse.redirect(
-      new URL("/login?error=entra-unavailable", request.url),
+      new URL("/login?error=entra-unavailable", appBaseUrl()),
     );
   }
 
