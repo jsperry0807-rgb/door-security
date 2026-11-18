@@ -73,7 +73,9 @@ export async function createInspection(
       isActive: doors.isActive,
     })
     .from(doors)
-    .where(eq(doors.code, input.doorCode))
+    // Case-insensitive, like every other door lookup: a QR reader or a person
+    // typing "d114" must find "D114".
+    .where(sql`lower(${doors.code}) = ${input.doorCode.trim().toLowerCase()}`)
     .limit(1);
 
   if (!door) return { ok: false, error: "unknown-door" };

@@ -116,7 +116,9 @@ export const doors = pgTable(
       .defaultNow(),
   },
   (t) => [
-    uniqueIndex("doors_code_unique").on(t.code),
+    // Case-insensitive, matching the duplicate check in lib/doors.ts: "D114"
+    // and "d114" are the same door code.
+    uniqueIndex("doors_code_lower_unique").on(sql`lower(${t.code})`),
     index("doors_floor_active_idx").on(t.floorId, t.isActive),
     check(
       "doors_marker_in_unit_range",
