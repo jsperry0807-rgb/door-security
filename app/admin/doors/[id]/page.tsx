@@ -214,10 +214,13 @@ async function DoorDetail({
                   </a>
                 </Button>
                 <Button asChild size="sm" variant="outline">
-                  <Link href="/admin/doors/print">
+                  <Link href={`/admin/doors/print?door=${door.id}`}>
                     <Printer className="size-3.5" aria-hidden />
-                    Print sheet
+                    Print label
                   </Link>
+                </Button>
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/admin/doors/print">Print all</Link>
                 </Button>
               </div>
             </CardContent>

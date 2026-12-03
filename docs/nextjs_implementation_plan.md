@@ -325,9 +325,9 @@ Each phase ends with the exit criteria from §8 that it satisfies.
 **Implemented:**
 
 - `lib/doors.ts`: create / update / activate-deactivate with code format + case-insensitive uniqueness, marker range validation, and audit entries in the same transaction.
-- `/admin/doors`: add form, search, per-door "Manage" and QR links, placement/status columns.
-- `/admin/doors/[id]`: details, floor selector, click-to-place editor with zoom, live QR preview, disable/reactivate with confirmation.
-- `/admin/doors/print`: cut-out sheet of every active door's QR with print-media styles.
+- `/admin/doors`: add form, search, per-door "Manage", print, and QR links, placement/status columns.
+- `/admin/doors/[id]`: details, floor selector, click-to-place editor with zoom, live QR preview, print-one-label and print-all actions, disable/reactivate with confirmation.
+- `/admin/doors/print`: cut-out sheet of every active door's QR with print-media styles; `?door=<id>` prints a single enlarged label (disabled doors included, with a warning).
 - `GET /api/doors/{id}/qr`: SVG via `qrcode`, gated on `doors:manage`, payload `APP_BASE_URL/inspect?door=CODE`.
 
 **Decisions worth recording:**

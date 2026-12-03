@@ -247,6 +247,15 @@ async function DoorsScreen({
                             <Link href={`/admin/doors/${row.id}`}>Manage</Link>
                           </Button>
                           <Button asChild size="sm" variant="ghost">
+                            <Link
+                              href={`/admin/doors/print?door=${row.id}`}
+                              aria-label={`Print label for ${row.code}`}
+                            >
+                              <Printer className="size-3.5" aria-hidden />
+                              Print
+                            </Link>
+                          </Button>
+                          <Button asChild size="sm" variant="ghost">
                             <a
                               href={`/api/doors/${row.id}/qr`}
                               target="_blank"
