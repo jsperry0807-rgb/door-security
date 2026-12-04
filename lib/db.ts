@@ -12,6 +12,13 @@ import * as schema from "../db/schema";
  *
  * Both are created lazily so `next build` never needs a live database.
  */
+
+/**
+ * Process-wide cache for pools and Drizzle clients.
+ *
+ * Attached to `globalThis` so Next.js hot reloads and route modules reuse one
+ * pool instead of exhausting database connections.
+ */
 const globalForDb = globalThis as unknown as {
   __doorSecurityProdPool?: Pool;
   __doorSecurityProdDb?: NodePgDatabase<typeof schema>;
@@ -19,6 +26,14 @@ const globalForDb = globalThis as unknown as {
   __doorSecurityDemoDb?: NodePgDatabase<typeof schema>;
 };
 
+/**
+ * Creates a pooled connection.
+ *
+ * `max: 10` bounds concurrency per process; `idleTimeoutMillis` lets the pool
+ * shrink after quiet periods so serverless instances release connections.
+ *
+ * @param connectionString - PostgreSQL URL.
+ */
 function makePool(connectionString: string): Pool {
   return new Pool({
     connectionString,
@@ -27,6 +42,14 @@ function makePool(connectionString: string): Pool {
   });
 }
 
+/**
+ * Requires a connection string, failing with setup instructions when it is
+ * missing.
+ *
+ * @param value - Environment value, possibly undefined.
+ * @param name - Variable name used in the error message.
+ * @throws When `value` is empty.
+ */
 function requireUrl(value: string | undefined, name: string): string {
   if (!value) {
     throw new Error(
@@ -36,6 +59,15 @@ function requireUrl(value: string | undefined, name: string): string {
   return value;
 }
 
+/**
+ * Returns the primary database client, creating it on first use.
+ *
+ * Lazy so `next build` never needs a live database. The client and its pool are
+ * cached on `globalThis` so hot reloads do not leak connections.
+ *
+ * @returns The Drizzle client bound to `DATABASE_URL`.
+ * @throws When `DATABASE_URL` is not set.
+ */
 export function getDb(): NodePgDatabase<typeof schema> {
   if (!globalForDb.__doorSecurityProdDb) {
     const pool = makePool(requireUrl(process.env.DATABASE_URL, "DATABASE_URL"));
@@ -45,7 +77,15 @@ export function getDb(): NodePgDatabase<typeof schema> {
   return globalForDb.__doorSecurityProdDb;
 }
 
-/** Null when the demo database is not configured, so routes can degrade politely. */
+/**
+ * Returns the isolated demo database client, or null when unconfigured.
+ *
+ * Null when the demo database is not configured, so routes can degrade politely.
+ * The `DEMO_DATABASE_URL` separation guarantees `/demo` traffic can never write
+ * into real inspection history.
+ *
+ * @returns The demo Drizzle client, or null.
+ */
 export function getDemoDb(): NodePgDatabase<typeof schema> | null {
   const url = process.env.DEMO_DATABASE_URL;
   if (!url) return null;
@@ -58,11 +98,21 @@ export function getDemoDb(): NodePgDatabase<typeof schema> | null {
   return globalForDb.__doorSecurityDemoDb;
 }
 
+/**
+ * Reports whether a demo database URL is present, without connecting.
+ *
+ * Cheaper than `getDemoDb` for deciding whether to render demo entry points.
+ */
 export function isDemoConfigured(): boolean {
   return Boolean(process.env.DEMO_DATABASE_URL);
 }
 
-/** For scripts and tests: close pools so the process can exit. */
+/**
+ * For scripts and tests: close pools so the process can exit.
+ *
+ * Ends the primary pool, clears the cached client, and delegates to
+ * `closeDemoDb`. Safe to call when nothing was opened.
+ */
 export async function closeDb(): Promise<void> {
   await globalForDb.__doorSecurityProdPool?.end();
   globalForDb.__doorSecurityProdPool = undefined;
@@ -70,6 +120,11 @@ export async function closeDb(): Promise<void> {
   await closeDemoDb();
 }
 
+/**
+ * Closes the demo pool and clears its cached client.
+ *
+ * Separate from `closeDb` so demo tooling can reset only its own connection.
+ */
 export async function closeDemoDb(): Promise<void> {
   await globalForDb.__doorSecurityDemoPool?.end();
   globalForDb.__doorSecurityDemoPool = undefined;

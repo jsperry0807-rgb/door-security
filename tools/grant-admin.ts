@@ -6,6 +6,14 @@
  * Needed because Entra ID sign-in never auto-provisions: an account has to exist
  * before Microsoft can map onto it. Use this once to create the first real
  * administrator, then add everyone else through /admin/users.
+ *
+ * Reads `.env.local` (optional) and writes to the database named by
+ * `DATABASE_URL`: upserts the `users` row, replaces its grants with
+ * `ALL_PERMISSIONS`, and appends a `user.permissions.update` audit event.
+ *
+ * Idempotent and non-destructive: re-running for the same email reactivates the
+ * account, clears a soft-delete, and re-grants every permission. The pre-existing
+ * display name is kept when one is not supplied.
  */
 import { sql } from "drizzle-orm";
 
@@ -20,8 +28,23 @@ try {
   // Optional when the environment already has the values.
 }
 
+/**
+ * Optional operator-supplied note recorded in the audit event.
+ *
+ * Despite the historical name, it is sourced from `BOOTSTRAP_ACTOR` and stored
+ * as the event's `note`, so the audit log can show who ran the bootstrap. Empty
+ * when the variable is unset.
+ */
 const PERMISSION_DESCRIPTIONS = process.env.BOOTSTRAP_ACTOR ?? "";
 
+/**
+ * Creates or reactivates a user and grants every permission.
+ *
+ * Matches existing accounts case-insensitively, replaces their permission rows
+ * wholesale, and logs an audit event with the resulting permission set.
+ *
+ * @throws If the email argument is missing or malformed.
+ */
 async function main(): Promise<void> {
   const email = (process.argv[2] ?? "").trim().toLowerCase();
   const displayName = (process.argv[3] ?? "").trim();

@@ -31,8 +31,18 @@ import {
 import { FloorPlan, type PlanDoor } from "@/components/floorplan/floor-plan";
 import { submitInspection, type SubmitState } from "@/app/inspect/actions";
 
+/**
+ * A door as needed by the inspection picker: plan marker data plus the room
+ * name shown alongside its code.
+ */
 export type FormDoor = PlanDoor & { room: string | null };
 
+/**
+ * Props for `InspectionForm`.
+ *
+ * `submissionId` is a client-generated idempotency key; resubmitting the same
+ * value lets the server dedupe a double tap or a retry after reconnect.
+ */
 type InspectionFormProps = {
   doors: FormDoor[];
   initialDoorCode: string | null;
@@ -43,6 +53,12 @@ type InspectionFormProps = {
   action?: (state: SubmitState, formData: FormData) => Promise<SubmitState>;
 };
 
+/**
+ * Subscribes a `useSyncExternalStore` listener to browser connectivity events.
+ *
+ * @param callback Invoked whenever the network goes online or offline.
+ * @returns Cleanup that removes both listeners.
+ */
 const subscribeOnline = (callback: () => void) => {
   window.addEventListener("online", callback);
   window.addEventListener("offline", callback);
@@ -52,9 +68,43 @@ const subscribeOnline = (callback: () => void) => {
   };
 };
 
+/**
+ * Client snapshot of connectivity.
+ *
+ * @returns `navigator.onLine`, i.e. the browser's current online flag.
+ */
 const getOnlineSnapshot = () => window.navigator.onLine;
+/**
+ * Server snapshot for the connectivity store.
+ *
+ * Assumes online so the first paint does not flash an offline alert before
+ * hydration can read the real value.
+ *
+ * @returns Always `true`.
+ */
 const getServerSnapshot = () => true;
 
+/**
+ * Two-step inspection form: choose a door, then report its status.
+ *
+ * Both inputs are required — there is deliberately no default status — and
+ * `handleSubmit` blocks the submit with an inline message if either is missing
+ * before the server action runs. The chosen door is kept in local state, but
+ * the effective door is derived from local choice → server-echoed code →
+ * `initialDoorCode`, so a rejected submission falls back gracefully.
+ *
+ * `useActionState` drives pending and error state, and an offline banner plus a
+ * disabled submit prevent doomed attempts while disconnected. The floor plan at
+ * the bottom is context only and shares the same door selection.
+ *
+ * **Props:**
+ * - `doors` — Doors available for selection.
+ * - `initialDoorCode` — Door from the QR link, if any.
+ * - `submissionId` — Idempotency key for the submission.
+ * - `plan` — Image and dimensions for the context floor plan.
+ * - `doorError` — Optional server-supplied door validation message.
+ * - `action` — Optional override for the server action (used by demos).
+ */
 export function InspectionForm({
   doors,
   initialDoorCode,
@@ -285,7 +335,13 @@ export function InspectionForm({
   );
 }
 
-/** Numbered step marker: filled when the step is complete. */
+/**
+ * Numbered step marker: filled when the step is complete.
+ *
+ * **Props:**
+ * - `index` — 1-based step number shown while incomplete.
+ * - `done` — When `true`, render a check instead of the number.
+ */
 function StepChip({ index, done }: { index: number; done: boolean }) {
   return (
     <span
@@ -302,6 +358,20 @@ function StepChip({ index, done }: { index: number; done: boolean }) {
   );
 }
 
+/**
+ * One radio option for the status step.
+ *
+ * The whole label is the hit target, and the checked state changes the border
+ * and tint: emerald for secured, destructive for not secured. The native radio
+ * supplies keyboard semantics and the `status` form field.
+ *
+ * **Props:**
+ * - `value` — Value submitted for this option.
+ * - `checked` — Whether this option is currently selected.
+ * - `onSelect` — Called with `value` when the radio is chosen.
+ * - `title` — Short label shown in bold.
+ * - `description` — One-line explanation of what the choice means.
+ */
 function StatusOption({
   value,
   checked,

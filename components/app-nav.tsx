@@ -12,6 +12,13 @@ import {
 
 import { cn } from "@/lib/utils";
 
+/**
+ * One entry in the primary navigation.
+ *
+ * `requires` is a list of permission keys; the item is shown when the user holds
+ * at least one of them (OR semantics). Omit `requires` for an always-visible
+ * link.
+ */
 type NavItem = {
   href: string;
   label: string;
@@ -19,6 +26,11 @@ type NavItem = {
   requires?: string[];
 };
 
+/**
+ * Static source of truth for the primary nav, in display order.
+ *
+ * Hrefs are top-level routes so `isActive` can prefix-match their subpages.
+ */
 const NAV: NavItem[] = [
   {
     href: "/inspect",
@@ -46,16 +58,49 @@ const NAV: NavItem[] = [
   },
 ];
 
+/**
+ * Filters `NAV` down to the items a user is allowed to see.
+ *
+ * This is a presentation filter only — server routes and actions still enforce
+ * permissions with `requirePermission()`. Hiding a link here is not access
+ * control.
+ *
+ * @param permissions Permission keys granted to the current user.
+ * @returns Nav entries whose requirement matches at least one permission.
+ */
 export function visibleNavItems(permissions: string[]): NavItem[] {
   return NAV.filter(
     (item) => !item.requires || item.requires.some((key) => permissions.includes(key)),
   );
 }
 
+/**
+ * Reports whether a nav href is the current location.
+ *
+ * Matches the exact path or any descendant path, so `/reports/doors/1` keeps
+ * the `/reports` tab highlighted.
+ *
+ * @param pathname Current pathname from `usePathname()`.
+ * @param href Nav item href to test.
+ * @returns `true` when the item should be marked active.
+ */
 function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+/**
+ * Permission-aware primary navigation, rendered in two shapes.
+ *
+ * The default `"desktop"` variant is an inline row in the header; `"mobile"` is
+ * a fixed bottom tab bar (hidden from `sm` up) that returns `null` when the user
+ * has no visible items. Both variants use the same links and mark the active
+ * route with `aria-current="page"`, and their icons are decorative
+ * (`aria-hidden`) since each link carries a text label.
+ *
+ * **Props:**
+ * - `permissions` — Permission keys used to filter visible links.
+ * - `variant` — Layout to render; defaults to `"desktop"`.
+ */
 export function AppNav({
   permissions,
   variant = "desktop",

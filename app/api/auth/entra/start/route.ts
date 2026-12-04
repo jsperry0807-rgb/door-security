@@ -13,8 +13,20 @@ import {
 } from "@/lib/entra";
 
 /**
- * Starts the Entra ID sign-in. State, PKCE verifier, and nonce live in short
- * lived httpOnly cookies so they survive the redirect without a database write.
+ * `GET /api/auth/entra/start` — begins the Entra ID authorization-code flow.
+ *
+ * Public by design: the caller has no session yet. State, PKCE verifier, and
+ * nonce live in short lived httpOnly cookies so they survive the redirect
+ * without a database write.
+ *
+ * Query parameter `next` is the post-sign-in destination. It passes through
+ * `safeInternalPath`, so an absolute or protocol-relative URL cannot turn this
+ * into an open redirect.
+ *
+ * @param request - Supplies the optional `next` query parameter.
+ * @returns A `302` to Microsoft's authorize endpoint with the flow cookies set,
+ *   or a `302` to `/login?error=entra-unavailable` when configuration is
+ *   missing.
  */
 export async function GET(request: Request): Promise<Response> {
   // Without this, Next caches the handler's result at build time (Cache

@@ -5,6 +5,12 @@ import { cn } from "@/lib/utils";
 /**
  * Brand mark: a door with a status dot, drawn in SVG so it stays crisp at any
  * size and inherits the theme.
+ *
+ * The wrapper is `aria-hidden` because it is always paired with visible
+ * "Door Security" text; callers pass sizing and colour via `className`.
+ *
+ * **Props:**
+ * - `className` — Extra classes merged onto the square badge.
  */
 export function BrandMark({ className }: { className?: string }) {
   return (
@@ -39,6 +45,16 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
+/**
+ * Home link combining `BrandMark` with the product wordmark.
+ *
+ * Used in the app header. The link has an explicit `aria-label` so its purpose
+ * is clear even though the visible text is a brand name rather than "Home".
+ *
+ * **Props:**
+ * - `className` — Extra classes merged onto the anchor.
+ * - `showTagline` — Whether to render the small "ECTS hallway" subtitle.
+ */
 export function BrandLockup({
   className,
   showTagline = true,

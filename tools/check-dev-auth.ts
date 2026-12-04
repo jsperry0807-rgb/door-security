@@ -4,6 +4,15 @@
  * DEV_AUTH=0.
  *
  *   pnpm tsx tools/check-dev-auth.ts
+ *
+ * Reads `.env.local` (optional), `DEV_AUTH_PASSWORD`, and the database named by
+ * `DATABASE_URL`. It requires the seeded `@example.edu` accounts. The throttle
+ * test deletes its own `login_attempts` rows before and after; no other data is
+ * written.
+ *
+ * Safe to re-run. A failure means the dev sign-in path accepts bad credentials,
+ * ignores a disabled account, or fails to throttle repeated guesses; the process
+ * exits non-zero.
  */
 import { eq } from "drizzle-orm";
 
@@ -17,8 +26,15 @@ try {
   // Optional when the environment already has the values.
 }
 
+/** Shared dev password from the environment; empty when unset. */
 const PASSWORD = process.env.DEV_AUTH_PASSWORD ?? "";
 
+/**
+ * Table of credential cases with the result each must produce.
+ *
+ * `expected` is the error code the verifier should return (`ok`, `invalid`,
+ * `unknown`, `inactive`), compared against the actual outcome in `main`.
+ */
 const cases: Array<{
   label: string;
   email: string;
@@ -57,6 +73,14 @@ const cases: Array<{
   },
 ];
 
+/**
+ * Runs the credential cases, the DEV_AUTH=0 case, and the throttle case.
+ *
+ * Invariants: correct passwords succeed for active accounts; wrong passwords,
+ * unknown emails, and disabled accounts are refused with the right reason;
+ * `DEV_AUTH=0` refuses even a valid user; and after `LOGIN_MAX_ATTEMPTS` bad
+ * guesses the next attempt is `rate-limited`.
+ */
 async function main(): Promise<void> {
   let failures = 0;
 

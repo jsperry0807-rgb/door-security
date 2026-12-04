@@ -23,6 +23,12 @@ const COLUMNS = [
 /**
  * CSV injection guard: a spreadsheet will execute a cell that starts with
  * one of these characters. Prefixing with an apostrophe neutralises it.
+ *
+ * Values are always quoted and embedded quotes are doubled, so a label or room
+ * containing a comma or newline cannot break the row structure.
+ *
+ * @param value - Cell value; `null`/`undefined` become an empty string.
+ * @returns A quoted, escaped CSV field.
  */
 function escapeCell(value: unknown): string {
   const raw = value === null || value === undefined ? "" : String(value);
@@ -30,6 +36,20 @@ function escapeCell(value: unknown): string {
   return `"${guarded.replace(/"/g, '""')}"`;
 }
 
+/**
+ * `GET /api/reports/export` — CSV download of the summary data.
+ *
+ * Requires `reports:export`, a separate capability from `reports:read`: a
+ * viewer may read the dashboard and still be denied here. Accepts the same
+ * optional `from`/`to` query parameters as the summary route.
+ *
+ * Every cell passes through `escapeCell`, and rows use CRLF with a trailing
+ * newline so Excel opens the file cleanly.
+ *
+ * @param request - Supplies the `from`/`to` query parameters.
+ * @returns `200` with `text/csv`, an attachment filename derived from the
+ *   range, and `no-store`; or `401`/`403` JSON when authorization fails.
+ */
 export async function GET(request: Request): Promise<Response> {
   return guarded(async () => {
     await requirePermission("reports:export");

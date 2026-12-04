@@ -24,12 +24,35 @@ import { formatAge, formatInSchoolZone } from "@/lib/format";
 import { getDoorReport, resolveDateRange } from "@/lib/reports";
 import { getSessionUser } from "@/lib/session";
 
+/** Browser title for a door's `/reports/doors/[id]` detail page. */
 export const metadata = { title: "Door detail" };
 
+/**
+ * Unsecured share of the door's in-range inspections, one decimal place.
+ *
+ * @param unsecured - Count of `not_secured` inspections in the range.
+ * @param total - Total inspections in the range.
+ * @returns The percentage, or `0` when `total` is zero.
+ */
 function percent(unsecured: number, total: number): number {
   return total === 0 ? 0 : Math.round((unsecured / total) * 1000) / 10;
 }
 
+/**
+ * Authorized body of the per-door report.
+ *
+ * Redirects anonymous visitors to `/login?next=/reports/doors/<id>` and shows a
+ * denial card without `reports:read`. Resolves `from`/`to` (default range via
+ * `resolveDateRange`) and a `page` number, then loads `getDoorReport`; a door
+ * id that does not exist triggers `notFound()`. The four stat tiles separate
+ * range counts from the all-time latest status, and the history table is
+ * paginated only when `pageCount > 1`.
+ *
+ * **Props:**
+ * - `doorId` — Door UUID taken from the dynamic route segment.
+ * - `searchParams` — Promise of `from`, `to`, and `page` params.
+ * @returns The door summary, history table, or a denial card.
+ */
 async function DoorDetail({
   doorId,
   searchParams,
@@ -232,6 +255,16 @@ async function DoorDetail({
   );
 }
 
+/**
+ * Compact statistic tile used in the door detail header grid.
+ *
+ * **Props:**
+ * - `label` — Metric name.
+ * - `value` — Pre-formatted figure.
+ * - `hint` — Optional secondary line (timestamps, flags).
+ * - `alert` — Adds the destructive border/tint when true.
+ * @returns The stat tile.
+ */
 function Stat({
   label,
   value,
@@ -259,6 +292,17 @@ function Stat({
   );
 }
 
+/**
+ * Route `/reports/doors/[id]` — one door's status and inspection history.
+ *
+ * Renders a `Suspense` shell around `DoorDetailLoader`. Access requires a
+ * session with `reports:read`; unknown ids return a 404 via `notFound()`.
+ *
+ * **Props:**
+ * - `params` — Promise of the dynamic `id` (door UUID) segment.
+ * - `searchParams` — Promise of `from`, `to`, and `page` params.
+ * @returns The door detail page shell.
+ */
 export default function DoorReportPage({
   params,
   searchParams,
@@ -287,6 +331,17 @@ export default function DoorReportPage({
   );
 }
 
+/**
+ * Resolve the awaited dynamic segment and hand off to `DoorDetail`.
+ *
+ * Exists so the `params` promise can be awaited inside the `Suspense` boundary,
+ * keeping the unwrapping out of the synchronous page component.
+ *
+ * **Props:**
+ * - `params` — Promise of the `id` route segment.
+ * - `searchParams` — Promise of the `from`, `to`, and `page` params.
+ * @returns The rendered `DoorDetail`.
+ */
 async function DoorDetailLoader({
   params,
   searchParams,

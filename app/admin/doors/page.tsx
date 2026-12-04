@@ -35,8 +35,10 @@ import { DOOR_ERROR_MESSAGES, listDoorsAdmin, listFloors, type DoorFailure } fro
 import { getSessionUser } from "@/lib/session";
 import { createDoorAction } from "./actions";
 
+/** Browser title for the `/admin/doors` route. */
 export const metadata = { title: "Doors" };
 
+/** `?msg=` success codes mapped to confirmation text. */
 const SUCCESS: Record<string, string> = {
   created: "Door added.",
   saved: "Door saved.",
@@ -44,6 +46,21 @@ const SUCCESS: Record<string, string> = {
   reactivated: "Door reactivated.",
 };
 
+/**
+ * Authorized body of door administration.
+ *
+ * Redirects anonymous visitors to `/login?next=/admin/doors` and renders a
+ * denial card without `doors:manage`. Reads `q` (search), `msg` (success code),
+ * and `error` (failure code, translated through `DOOR_ERROR_MESSAGES`) from
+ * `searchParams`, then loads `listDoorsAdmin(query)` and `listFloors()` in
+ * parallel. Renders the "Add a door" form (posting to `createDoorAction`), the
+ * search box, and the door table with Manage / Print / QR actions. Doors are
+ * disabled rather than deleted, so inspection history is preserved.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the `q`, `msg`, and `error` params.
+ * @returns The management screen or a denial card.
+ */
 async function DoorsScreen({
   searchParams,
 }: {
@@ -279,6 +296,16 @@ async function DoorsScreen({
   );
 }
 
+/**
+ * Route `/admin/doors` — list, add, and search doors.
+ *
+ * Requires a session with `doors:manage` (checked in `DoorsScreen`), which is
+ * streamed inside a `Suspense` skeleton.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the `q`, `msg`, and `error` params.
+ * @returns The door management page shell.
+ */
 export default function DoorsPage({
   searchParams,
 }: {

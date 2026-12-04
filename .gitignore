@@ -58,3 +58,6 @@ next-env.d.ts
 
 # local screenshot captures
 /.shots/
+
+# generated documentation site (built from JSDoc by `pnpm docs:build`)
+/docs-site/

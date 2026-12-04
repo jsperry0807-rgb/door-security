@@ -13,6 +13,15 @@
  *
  * Existing codes are updated (label/room/coordinates); new codes are inserted.
  * Door codes are never deleted here, because inspections reference them.
+ *
+ * Reads the CSV path from `argv[2]` and `.env.local` (optional); writes to the
+ * database named by `DATABASE_URL`. It also reads the first row of `floors` and
+ * fails when no floor exists (run `pnpm db:seed` first).
+ *
+ * Partially idempotent: re-running with the same file updates the same rows in
+ * place instead of duplicating them. Invalid rows are skipped with a warning
+ * and do not abort the import; the process exits non-zero only on fatal errors
+ * such as a missing file, missing columns, or no database/floor.
  */
 import { readFileSync } from "node:fs";
 
@@ -28,6 +37,13 @@ try {
   // .env.local is optional when DATABASE_URL is already exported.
 }
 
+/**
+ * Parses one optional marker coordinate from a CSV cell.
+ *
+ * Empty strings become `null` (unplaced door). Otherwise the value must be a
+ * finite number in `[0, 1]`, expressed as a normalized position on the plan.
+ * Invalid input adds a validation issue instead of silently coercing.
+ */
 const coordinate = z
   .string()
   .trim()
@@ -44,6 +60,13 @@ const coordinate = z
     return parsed;
   });
 
+/**
+ * Validates one CSV data row after header mapping.
+ *
+ * `code` and `label` are required and length-capped to match the schema; `room`
+ * defaults to an empty string; coordinates go through `coordinate`. A failed
+ * parse is reported per line and the row is skipped.
+ */
 const rowSchema = z.object({
   code: z.string().trim().min(1, "code is required").max(32),
   label: z.string().trim().min(1, "label is required").max(160),
@@ -52,6 +75,16 @@ const rowSchema = z.object({
   marker_y: coordinate,
 });
 
+/**
+ * Splits a single CSV line into fields, honoring RFC 4180-style quotes.
+ *
+ * Commas inside double quotes are literal, and a doubled `""` becomes one quote.
+ * This is intentionally minimal — it does not span multiple lines — because the
+ * expected files are simple, one-record-per-line exports.
+ *
+ * @param line One raw line of the CSV file.
+ * @returns The field values, including trailing empty fields.
+ */
 function splitCsvLine(line: string): string[] {
   const fields: string[] = [];
   let current = "";
@@ -83,6 +116,15 @@ function splitCsvLine(line: string): string[] {
   return fields;
 }
 
+/**
+ * Reads the CSV, validates each row, and upserts doors by `code`.
+ *
+ * Counts inserts, updates, and skipped rows and prints a one-line summary. The
+ * first floor is used as the parent for every door.
+ *
+ * @throws If no path argument is given, the file has no data rows, a required
+ * column is missing, no floor exists, or the database rejects a write.
+ */
 async function main(): Promise<void> {
   const path = process.argv[2];
   if (!path) {

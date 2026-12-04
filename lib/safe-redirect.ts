@@ -11,6 +11,10 @@ import { appBaseUrl } from "./base-url";
  * Used for `?next=` on sign-in, which is a textbook phishing vector: an attacker
  * sends a link to the real login page and the user lands on their site after
  * authenticating.
+ *
+ * @param value - Untrusted candidate, usually a `?next=` query parameter.
+ * @param fallback - Path returned when `value` is missing or unsafe.
+ * @returns A same-origin path including query and hash, or `fallback`.
  */
 export function safeInternalPath(
   value: unknown,

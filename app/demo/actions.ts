@@ -12,9 +12,21 @@ import { users } from "@/db/schema";
 import type { SubmitState } from "@/app/inspect/actions";
 
 /**
+ * Records an inspection against the demo database from the public demo form.
+ *
  * Demo submissions write to the demo database only. Read the connection on the
  * server, not from the cookie or the form: a demo visitor cannot influence which
  * database this lands in.
+ *
+ * Reads `doorCode`, `status`, and `submissionId`, validated by the shared
+ * `inspectionSubmissionSchema`. The acting user is the seeded
+ * `reporter@example.edu` account, looked up server side, because demo visitors
+ * have no session.
+ *
+ * @param _previous - Prior `SubmitState` from `useActionState`, unused.
+ * @param formData - The submitted demo inspection form.
+ * @returns `SubmitState` with a demo-specific `error` and preserved `doorCode`
+ *   on failure. On success it redirects to `/demo?recorded=…&door=…`.
  */
 export async function demoSubmitInspection(
   _previous: SubmitState,

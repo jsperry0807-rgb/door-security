@@ -8,8 +8,23 @@ import { Button } from "@/components/ui/button";
 import { getSessionUser } from "@/lib/session";
 import { signOut } from "@/app/login/actions";
 
+/**
+ * Coarse page grouping used to highlight the active area in the shell chrome.
+ *
+ * `"home"` covers the landing page and anything else that is not one of the
+ * three primary flows.
+ */
 export type ShellSection = "inspect" | "reports" | "admin" | "home";
 
+/**
+ * Derives a two-letter avatar label from a display name.
+ *
+ * This is purely decorative (the avatar is `aria-hidden`), so a missing or
+ * single-word name simply yields fewer characters rather than an error.
+ *
+ * @param name Display name, e.g. `"Ada Lovelace"`.
+ * @returns Up to the first two initials, uppercased.
+ */
 function initials(name: string): string {
   return name
     .split(/\s+/)
@@ -19,6 +34,14 @@ function initials(name: string): string {
     .join("");
 }
 
+/**
+ * Async server component that renders the right-hand side of the header.
+ *
+ * Reads the session inside a `<Suspense>` boundary so the rest of the shell can
+ * stream before the session lookup resolves. Signed-out visitors get sign-in and
+ * report CTAs; signed-in users get the permission-filtered `AppNav`, an avatar,
+ * their permission count, and a sign-out form.
+ */
 async function AccountNav() {
   const user = await getSessionUser();
 
@@ -66,6 +89,12 @@ async function AccountNav() {
   );
 }
 
+/**
+ * Async server component rendering the bottom tab bar for small screens.
+ *
+ * Returns `null` for signed-out visitors: the mobile bar mirrors only the
+ * permission-gated links, and there is nothing to show without a user.
+ */
 async function MobileNav() {
   const user = await getSessionUser();
   if (!user) return null;
@@ -75,6 +104,15 @@ async function MobileNav() {
 /**
  * Shared chrome for the app: brand, section navigation, account menu, and a
  * mobile tab bar. Pages keep their own `<main id="main">`.
+ *
+ * The shell is a vertical flex column pinned to `min-h-dvh`: a sticky header,
+ * a content slot that pages fill, and a footer. Header and footer are hidden in
+ * print so printed reports are not cluttered with navigation. Both session-
+ * dependent regions (`AccountNav`, `MobileNav`) sit in `<Suspense>` boundaries
+ * with lightweight fallbacks.
+ *
+ * **Props:**
+ * - `children` — Page content, rendered between the header and footer.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   return (

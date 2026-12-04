@@ -5,6 +5,25 @@ Authenticated web app for recording whether a door is **Secured** or **Not Secur
 Requirements: [`docs/door_security_requirements.md`](docs/door_security_requirements.md)
 Plan: [`docs/nextjs_implementation_plan.md`](docs/nextjs_implementation_plan.md)
 
+## Documentation
+
+**Published site:** <https://jsperry0807-rgb.github.io/door-security/>
+
+The site combines hand-written guides with an API reference generated from the
+JSDoc in the source. Build it locally with:
+
+```bash
+pnpm docs:build     # writes docs-site/
+pnpm docs:watch     # rebuild on changes
+```
+
+GitHub Actions publishes it on every push to `main` that touches source or docs
+(`.github/workflows/pages.yml`). One-time setup: Settings → Pages → Source:
+**GitHub Actions**.
+
+Start with [`docs/index.md`](docs/index.md), or open the rendered
+[documentation site](https://jsperry0807-rgb.github.io/door-security/).
+
 > Inspections are **reported observations**, not verified physical security and not live monitoring. Every status shown in the UI carries the time it was observed.
 
 ## Stack

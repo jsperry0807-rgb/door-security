@@ -17,6 +17,13 @@ import { users } from "../db/schema";
  * second session system would mean two places to get deactivation wrong.
  */
 
+/**
+ * Resolved Entra ID / OIDC endpoints and credentials for one tenant.
+ *
+ * `configured` is false when any of client id, secret, or tenant id is missing;
+ * callers use it to hide the Microsoft button instead of failing at redirect
+ * time.
+ */
 export type EntraConfig = {
   configured: boolean;
   clientId: string;
@@ -30,12 +37,26 @@ export type EntraConfig = {
   scopes: string;
 };
 
+/** Short-lived cookie holding the OIDC `state` value (CSRF defence). */
 export const ENTRA_STATE_COOKIE = "entra_state";
+/** Short-lived cookie holding the PKCE `code_verifier`. */
 export const ENTRA_VERIFIER_COOKIE = "entra_verifier";
+/** Short-lived cookie holding the nonce expected inside the ID token. */
 export const ENTRA_NONCE_COOKIE = "entra_nonce";
+/** Short-lived cookie holding the post-login `next` path. */
 export const ENTRA_NEXT_COOKIE = "entra_next";
+/** Lifetime of the handshake cookies, in seconds (ten minutes). */
 export const ENTRA_COOKIE_MAX_AGE = 10 * 60;
 
+/**
+ * Reads Entra configuration from the environment and derives the endpoints.
+ *
+ * Resolved per call so tests and tooling can vary environment variables without
+ * reloading the module. Missing values degrade to empty strings rather than
+ * throwing; use `configured` to decide whether to offer the flow.
+ *
+ * @returns Credentials, endpoints, and this deployment's callback URL.
+ */
 export function entraConfig(): EntraConfig {
   const clientId = process.env.ENTRA_CLIENT_ID ?? "";
   const clientSecret = process.env.ENTRA_CLIENT_SECRET ?? "";
@@ -59,6 +80,11 @@ export function entraConfig(): EntraConfig {
   };
 }
 
+/**
+ * Encodes bytes as unpadded base64url, the alphabet OIDC parameters require.
+ *
+ * @param buffer - Raw bytes to encode.
+ */
 function base64url(buffer: Buffer): string {
   return buffer
     .toString("base64")
@@ -67,6 +93,12 @@ function base64url(buffer: Buffer): string {
     .replace(/=+$/, "");
 }
 
+/**
+ * Output of starting the authorization-code flow.
+ *
+ * `url` is where the browser goes; `state`, `verifier`, and `nonce` must be
+ * persisted in cookies and checked when the callback returns.
+ */
 export type EntraRequestState = {
   url: string;
   state: string;
@@ -74,7 +106,17 @@ export type EntraRequestState = {
   nonce: string;
 };
 
-/** Builds the authorize URL and the secrets that must survive the round trip. */
+/**
+ * Builds the authorize URL and the secrets that must survive the round trip.
+ *
+ * Generates 256-bit `state` and `nonce` values to defend against CSRF and token
+ * replay, plus a PKCE verifier whose SHA-256 challenge is sent instead of the
+ * verifier itself. None of the returned secrets should be logged.
+ *
+ * @param config - Resolved Entra configuration.
+ * @param options.prompt - Optional forced account picker or re-login.
+ * @returns The authorize URL plus the values to stash in cookies.
+ */
 export function beginEntraSignIn(
   config: EntraConfig,
   options: { prompt?: "select_account" | "login" } = {},
@@ -99,6 +141,17 @@ export function beginEntraSignIn(
   return { url: url.toString(), state, verifier, nonce };
 }
 
+/**
+ * Constant-time string comparison for secret values.
+ *
+ * Length differences return early (length is not secret); equal-length values
+ * are compared with `timingSafeEqual` so a timing signal cannot reveal a
+ * matching prefix.
+ *
+ * @param a - First value, typically user-supplied.
+ * @param b - Second value, typically the expected cookie value.
+ * @returns True when the byte sequences are identical.
+ */
 export function safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
@@ -106,16 +159,29 @@ export function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(left, right);
 }
 
+/**
+ * The claims this application requires from a verified ID token.
+ *
+ * `oid` is the per-tenant object id used for account linking; `email` is
+ * normalized to lowercase before matching a local account.
+ */
 export type EntraClaims = {
   oid: string;
   email: string;
   name: string;
 };
 
+/**
+ * Result of completing the callback: verified claims or a coarse error code.
+ *
+ * Error codes are intentionally vague to the browser; the specific cause is
+ * logged server-side.
+ */
 export type EntraCallbackResult =
   | { ok: true; claims: EntraClaims }
   | { ok: false; error: "invalid-state" | "token-exchange-failed" | "invalid-token" };
 
+/** Subset of the token endpoint's JSON response that this application uses. */
 type TokenResponse = {
   id_token?: string;
   error?: string;
@@ -126,6 +192,18 @@ type TokenResponse = {
  * Exchanges the authorization code, then verifies the ID token's signature,
  * issuer, audience, and nonce. Anything unexpected is a hard failure — there is
  * no "best effort" path here.
+ *
+ * `state` is compared in constant time against the cookie value before the token
+ * request, so a forged callback never triggers a network call to Microsoft.
+ *
+ * @param config - Resolved Entra configuration.
+ * @param input.code - Authorization code from the callback query string.
+ * @param input.state - State echoed back by Entra.
+ * @param input.expectedState - State stored in the cookie before redirect.
+ * @param input.verifier - PKCE verifier stored in the cookie.
+ * @param input.expectedNonce - Nonce stored in the cookie before redirect.
+ * @returns Verified claims, or `invalid-state`/`token-exchange-failed`/
+ *   `invalid-token`.
  */
 export async function completeEntraSignIn(
   config: EntraConfig,
@@ -216,6 +294,16 @@ export async function completeEntraSignIn(
   }
 }
 
+/**
+ * Picks the first usable email claim from an ID token.
+ *
+ * Entra may place the address in `email`, `preferred_username`, or `upn`
+ * depending on tenant configuration; only values containing `@` qualify. The
+ * result is lowercased to match the case-insensitive local lookup.
+ *
+ * @param payload - Verified ID token claims.
+ * @returns A lowercased email address, or null when none is present.
+ */
 function pickEmail(payload: Record<string, unknown>): string | null {
   const candidates = [
     payload.email,
@@ -226,6 +314,12 @@ function pickEmail(payload: Record<string, unknown>): string | null {
   return candidates[0]?.toLowerCase() ?? null;
 }
 
+/**
+ * Outcome of mapping verified claims onto a local account.
+ *
+ * `linked` is true when the account already carried this Entra object id, false
+ * when the id was just attached on this sign-in.
+ */
 export type EntraUserResolution =
   | { ok: true; userId: string; displayName: string; linked: boolean }
   | { ok: false; error: "unknown" | "inactive" | "identity-mismatch" };
@@ -235,7 +329,14 @@ export type EntraUserResolution =
  *
  * Accounts are provisioned by administrators, not on first sign-in: an unknown
  * email is refused. The Entra object id is stored on first successful sign-in so
- * later email changes cannot silently take over an account.
+ * later email changes cannot silently take over an account. A linked oid whose
+ * email no longer matches is treated as `identity-mismatch` rather than a
+ * rename. Disabled and soft-deleted accounts are refused after lookup, so the
+ * check is not skipped just because the oid matched.
+ *
+ * @param claims - Verified claims from `completeEntraSignIn`.
+ * @returns The local user id and display name, or an `unknown`/`inactive`/
+ *   `identity-mismatch` error.
  */
 export async function resolveEntraUser(
   claims: EntraClaims,

@@ -34,14 +34,32 @@ import { getSessionUser } from "@/lib/session";
 import { floorLabel } from "@/lib/format";
 import { setDoorActiveAction, updateDoorAction } from "../actions";
 
+/** Browser title for the `/admin/doors/[id]` manage route. */
 export const metadata = { title: "Manage door" };
 
+/** `?msg=` success codes mapped to confirmation text. */
 const SUCCESS: Record<string, string> = {
   saved: "Door saved.",
   disabled: "Door disabled. Printed QR codes stop working for new inspections.",
   reactivated: "Door reactivated.",
 };
 
+/**
+ * Authorized body of a single door's management screen.
+ *
+ * Redirects anonymous visitors to `/login?next=/admin/doors/<id>` and shows a
+ * denial card without `doors:manage`. Loads `getDoorAdmin(id)` and `listFloors`
+ * concurrently; an unknown id triggers `notFound()`. Renders the edit form
+ * (`updateDoorAction`) with `PlacementEditor` for the marker position, a QR
+ * preview card (the label encodes `/inspect?door=<code>`), and an access card
+ * that toggles active state via `setDoorActiveAction` — disabling keeps the
+ * history but refuses new scans.
+ *
+ * **Props:**
+ * - `id` — Door UUID from the dynamic route segment.
+ * - `searchParams` — Promise of the `msg` and `error` params.
+ * @returns The door management screen, a denial card, or a 404.
+ */
 async function DoorDetail({
   id,
   searchParams,
@@ -262,6 +280,17 @@ async function DoorDetail({
   );
 }
 
+/**
+ * Route `/admin/doors/[id]` — edit a door, place it on the plan, print its QR.
+ *
+ * Access requires `doors:manage`; unknown or malformed ids produce a 404 from
+ * `DoorDetail`. The body streams behind a `Suspense` skeleton.
+ *
+ * **Props:**
+ * - `params` — Promise of the `id` (door UUID) segment.
+ * - `searchParams` — Promise of the `msg` and `error` params.
+ * @returns The manage-door page shell.
+ */
 export default function ManageDoorPage({
   params,
   searchParams,
@@ -282,6 +311,16 @@ export default function ManageDoorPage({
   );
 }
 
+/**
+ * Await the dynamic `id` segment and render `DoorDetail`.
+ *
+ * Keeps the promise resolution inside the page's `Suspense` boundary.
+ *
+ * **Props:**
+ * - `params` — Promise of the `id` route segment.
+ * - `searchParams` — Promise of the `msg` and `error` params.
+ * @returns The rendered `DoorDetail`.
+ */
 async function DoorDetailLoader({
   params,
   searchParams,

@@ -19,8 +19,10 @@ import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/session";
 import { doors, floors } from "@/db/schema";
 
+/** Browser title for the `/inspect` route. */
 export const metadata = { title: "Inspect a door" };
 
+/** Minimal door shape handed to `InspectionForm` (active doors only). */
 type DoorRow = {
   code: string;
   label: string;
@@ -29,6 +31,14 @@ type DoorRow = {
   markerY: number | null;
 };
 
+/**
+ * Load the first floor plan and the active doors for the inspection form.
+ *
+ * Querying `doors` with `isActive = true` ordered by code means a disabled door
+ * cannot be reported, matching the gate enforced by the submit action.
+ *
+ * @returns The floor (may be `undefined`) and the ordered active door rows.
+ */
 async function loadContext() {
   const db = getDb();
 
@@ -49,6 +59,21 @@ async function loadContext() {
   return { floor, doors: rows };
 }
 
+/**
+ * Authenticated body of `/inspect`: resolves the door, then renders the form.
+ *
+ * Gate order matters: an anonymous visitor is redirected to
+ * `/login?next=/inspect?door=…` (preserving the scanned code), a signed-in
+ * account without `inspections:create` gets an in-page "not permitted" card,
+ * and a missing floor produces a seed hint. `?door=` is matched
+ * case-insensitively against active doors; an unknown or disabled code shows
+ * `doorError` and falls back to the first active door. With no active doors at
+ * all, an informational alert replaces the form.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the optional `door` code from the QR scan.
+ * @returns The inspection form, a permission card, or a configuration hint.
+ */
 async function InspectScreen({
   searchParams,
 }: {
@@ -152,6 +177,17 @@ async function InspectScreen({
   );
 }
 
+/**
+ * Route `/inspect` — report whether a single door is secured.
+ *
+ * Delegates all auth, permission, and data work to `InspectScreen` behind a
+ * `Suspense` skeleton so the page shell can stream. `app/inspect/layout.tsx`
+ * supplies the `AppShell` chrome.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the optional `door` query param.
+ * @returns The inspect page shell.
+ */
 export default function InspectPage({
   searchParams,
 }: {

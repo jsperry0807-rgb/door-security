@@ -20,6 +20,14 @@ import { demoSubmitInspection } from "@/app/demo/actions";
 import { getDemoDb } from "@/lib/db";
 import { doors, floors } from "@/db/schema";
 
+/**
+ * Load the demo floor plan and active doors for the sandbox inspection form.
+ *
+ * Returns `null` when the demo database is unconfigured; otherwise mirrors the
+ * production `loadContext` in `app/inspect/page.tsx` but against `getDemoDb()`.
+ *
+ * @returns The floor (may be `undefined`) and ordered active demo doors.
+ */
 async function loadDemoContext() {
   const db = getDemoDb();
   if (!db) return null;
@@ -40,6 +48,17 @@ async function loadDemoContext() {
   return { floor, doors: rows };
 }
 
+/**
+ * Body of the sandbox inspection form.
+ *
+ * No session or permission check: the demo is intentionally open to any
+ * visitor. Three states are handled — demo database missing (`null` context),
+ * database present but no floor or no active doors, and the ready state. When
+ * ready it renders the real `InspectionForm` pointed at `demoSubmitInspection`,
+ * so submissions land in the demo database only and update `/demo` counts.
+ *
+ * @returns The inspection form or an explanatory card.
+ */
 async function DemoInspect() {
   const context = await loadDemoContext();
 
@@ -113,6 +132,14 @@ async function DemoInspect() {
   );
 }
 
+/**
+ * Route `/demo/inspect` — try the inspection flow against sample data.
+ *
+ * Public and unauthenticated; it enforces no permissions and reads only the
+ * demo database. `DemoInspect` streams behind a `Suspense` skeleton.
+ *
+ * @returns The demo inspection page shell.
+ */
 export default function DemoInspectPage() {
   return (
     <main id="main" className="app-container max-w-2xl py-6 sm:py-8">

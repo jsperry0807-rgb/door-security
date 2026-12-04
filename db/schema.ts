@@ -19,6 +19,9 @@ import { sql } from "drizzle-orm";
 /**
  * Permission keys are capabilities, not roles. `inspections:create` says nothing
  * about `reports:read`. Every key must be enforced on the server.
+ *
+ * This object is the single source of truth for the key strings; the
+ * `permissions` table is seeded from the same values.
  */
 export const PERMISSION_KEYS = {
   INSPECTIONS_CREATE: "inspections:create",
@@ -28,14 +31,29 @@ export const PERMISSION_KEYS = {
   DOORS_MANAGE: "doors:manage",
 } as const;
 
+/** Union of every valid capability string, derived from `PERMISSION_KEYS`. */
 export type PermissionKey =
   (typeof PERMISSION_KEYS)[keyof typeof PERMISSION_KEYS];
 
+/**
+ * The only two inspection outcomes.
+ *
+ * Using a database enum keeps bad statuses out of the append-only history; the
+ * API validates the same two values before insert.
+ */
 export const inspectionStatus = pgEnum("inspection_status", [
   "secured",
   "not_secured",
 ]);
 
+/**
+ * Provisioned staff accounts.
+ *
+ * Accounts are created by administrators, never by self-service. Removal is
+ * soft (`deletedAt`) so inspections and audit rows keep a valid actor
+ * reference. The unique indexes enforce case-insensitive email and at most one
+ * account per Entra object id.
+ */
 export const users = pgTable(
   "users",
   {
@@ -58,11 +76,25 @@ export const users = pgTable(
   ],
 );
 
+/**
+ * Catalogue of capability definitions.
+ *
+ * Exists so `user_permissions.permission_key` can be a foreign key with
+ * `onDelete: "restrict"`, preventing a key from being granted but undefined.
+ * Rows are seeded from `PERMISSION_KEYS`.
+ */
 export const permissions = pgTable("permissions", {
   key: text("key").primaryKey(),
   description: text("description").notNull(),
 });
 
+/**
+ * Capability grants, one row per user/key pair.
+ *
+ * The composite primary key makes a duplicate grant impossible. Deleting a user
+ * cascades their grants; deleting a permission definition is restricted while
+ * grants exist. `grantedBy` records which administrator handed out the key.
+ */
 export const userPermissions = pgTable(
   "user_permissions",
   {
@@ -80,6 +112,13 @@ export const userPermissions = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.permissionKey] })],
 );
 
+/**
+ * Physical floors with their plan image.
+ *
+ * `floorplanAssetPath` points at the raster plan; marker coordinates on doors
+ * are normalized against `planWidth`/`planHeight` so the plan can be resized
+ * without touching door rows. `version` allows cache-busting a replaced image.
+ */
 export const floors = pgTable("floors", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
@@ -94,6 +133,14 @@ export const floors = pgTable("floors", {
     .defaultNow(),
 });
 
+/**
+ * Doors that can be inspected.
+ *
+ * `code` is what QR labels encode and what staff type, so the unique index is on
+ * `lower(code)` — "D114" and "d114" are the same door. Doors are disabled, never
+ * deleted, so already-printed labels remain explainable. Marker coordinates are
+ * normalized `0..1` and constrained by a check.
+ */
 export const doors = pgTable(
   "doors",
   {
@@ -128,6 +175,14 @@ export const doors = pgTable(
   ],
 );
 
+/**
+ * Append-only history of door checks.
+ *
+ * `inspectedAt` defaults in the database so the server clock, not the client,
+ * sets the time. `submissionId` carries a client idempotency key; the unique
+ * index turns a double submit into a no-op instead of a second row. Reverse
+ * indexes exist for door history and global recency queries.
+ */
 export const inspections = pgTable(
   "inspections",
   {
@@ -154,6 +209,14 @@ export const inspections = pgTable(
   ],
 );
 
+/**
+ * Opaque server-side sessions.
+ *
+ * The cookie holds only `sessionToken`; user identity and permissions are
+ * re-read through the `users` join on every request, so disabling an account or
+ * deleting its sessions revokes access immediately. `expires` is checked against
+ * the database clock.
+ */
 export const sessions = pgTable(
   "sessions",
   {
@@ -200,6 +263,9 @@ export const sessions = pgTable(
  * Rate-limit ledger for inspection submissions. Kept separate from
  * `inspections` so that (a) rejected attempts never pollute the append-only
  * history and (b) the counter rows can be pruned.
+ *
+ * Rows are written when a submission succeeds; the limit itself is counted per
+ * user over a rolling window using `attemptedAt`.
  */
 export const submissionAttempts = pgTable(
   "submission_attempts",
@@ -221,6 +287,9 @@ export const submissionAttempts = pgTable(
  * Sign-in attempt ledger. Only the local development provider writes here, but
  * the rule is generic: repeated guesses get throttled before they reach a
  * password comparison.
+ *
+ * Only `succeeded = false` rows count toward the limit; a successful attempt is
+ * recorded for diagnostics but never locks the user out.
  */
 export const loginAttempts = pgTable(
   "login_attempts",
@@ -235,6 +304,14 @@ export const loginAttempts = pgTable(
   (t) => [index("login_attempts_email_time_idx").on(t.email, t.attemptedAt.desc())],
 );
 
+/**
+ * Tamper-evident trail of privileged changes.
+ *
+ * `action` uses the `AuditAction` union, `before`/`after` hold JSON snapshots,
+ * and `occurredAt` defaults in the database. Indexes support both newest-first
+ * listing and per-entity history. Rows are written in the same transaction as
+ * the mutation they describe.
+ */
 export const auditEvents = pgTable(
   "audit_events",
   {
@@ -255,9 +332,15 @@ export const auditEvents = pgTable(
   ],
 );
 
+/** Row shape of `users` as selected from the database. */
 export type User = typeof users.$inferSelect;
+/** Row shape of `doors` as selected from the database. */
 export type Door = typeof doors.$inferSelect;
+/** Row shape of `floors` as selected from the database. */
 export type Floor = typeof floors.$inferSelect;
+/** Row shape of `inspections` as selected from the database. */
 export type Inspection = typeof inspections.$inferSelect;
+/** Row shape of `audit_events` as selected from the database. */
 export type AuditEvent = typeof auditEvents.$inferSelect;
+/** The two valid inspection outcomes, matching the database enum. */
 export type InspectionStatus = (typeof inspectionStatus.enumValues)[number];

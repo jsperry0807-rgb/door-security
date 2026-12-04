@@ -11,7 +11,12 @@ import {
 } from "../db/schema";
 import type { PermissionKey } from "../db/schema";
 
-/** Canonical order for display and diffs. */
+/**
+ * Every permission key, in canonical display and diff order.
+ *
+ * The order is stable so admin checkboxes, audit diffs, and tests do not churn
+ * when a capability is added; append new keys rather than re-sorting.
+ */
 export const ALL_PERMISSIONS: PermissionKey[] = [
   "inspections:create",
   "reports:read",
@@ -20,6 +25,19 @@ export const ALL_PERMISSIONS: PermissionKey[] = [
   "doors:manage",
 ];
 
+/**
+ * Machine-readable reason an administrative user operation was refused.
+ *
+ * Values are safe to map to user copy through `ADMIN_ERROR_MESSAGES`; they never
+ * carry SQL or internal detail.
+ *
+ * - `not-found` — the target user is missing or soft-deleted.
+ * - `duplicate-email` — another account already owns the address.
+ * - `invalid-email` — the address failed the basic shape check.
+ * - `last-admin` — the operation would leave zero active administrators.
+ * - `self-lockout` — an admin tried to disable, remove, or demote themself.
+ * - `no-permissions-selected` — a create request carried an empty grant set.
+ */
 export type AdminFailure =
   | "not-found"
   | "duplicate-email"
@@ -28,8 +46,20 @@ export type AdminFailure =
   | "self-lockout"
   | "no-permissions-selected";
 
+/**
+ * Discriminated result for user administration calls.
+ *
+ * Failures are returned, not thrown, so server actions can render a field-level
+ * message; only unexpected database errors escape as exceptions.
+ */
 export type AdminResult<T> = { ok: true; data: T } | { ok: false; error: AdminFailure };
 
+/**
+ * User-facing copy for each `AdminFailure`.
+ *
+ * Kept beside the failure union so adding a new reason is a type error here
+ * until a message exists.
+ */
 export const ADMIN_ERROR_MESSAGES: Record<AdminFailure, string> = {
   "not-found": "That user no longer exists.",
   "duplicate-email": "An account with that email already exists.",
@@ -41,11 +71,30 @@ export const ADMIN_ERROR_MESSAGES: Record<AdminFailure, string> = {
   "no-permissions-selected": "Select at least one permission.",
 };
 
+/**
+ * Drops unknown keys, removes duplicates, and re-sorts into canonical order.
+ *
+ * Storing only recognized keys keeps `user_permissions` free of typos that would
+ * silently grant nothing; canonical order also makes audit diffs readable.
+ *
+ * @param input - Permission keys as submitted by a client.
+ * @returns A de-duplicated subset of `ALL_PERMISSIONS`.
+ */
 function normalizePermissions(input: string[]): PermissionKey[] {
   const unique = new Set(input);
   return ALL_PERMISSIONS.filter((key) => unique.has(key));
 }
 
+/**
+ * Computes which permission keys a change grants and revokes.
+ *
+ * Both lists preserve input order so the UI can render "granted: a, b"
+ * consistently. Keys present in both snapshots appear in neither list.
+ *
+ * @param before - Permission keys held before the change.
+ * @param after - Permission keys intended after the change.
+ * @returns Keys added in `granted`, keys removed in `revoked`.
+ */
 export function permissionDiff(
   before: string[],
   after: string[],
@@ -61,6 +110,13 @@ export function permissionDiff(
 /**
  * Locks the active administrator rows for the duration of the transaction, so
  * two administrators cannot demote each other simultaneously and leave zero.
+ *
+ * `SELECT … FOR UPDATE` serializes competing admin-removal transactions on the
+ * same rows. The returned ids describe admin status *before* the caller's
+ * mutation, which is exactly what the last-admin checks need.
+ *
+ * @param tx - Transaction handle that will perform the mutation.
+ * @returns Ids of every active, non-deleted user holding `users:manage`.
  */
 async function lockActiveAdminIds(
   tx: Pick<ReturnType<typeof getDb>, "execute">,
@@ -76,6 +132,14 @@ async function lockActiveAdminIds(
   return rows.rows.map((row) => row.id);
 }
 
+/**
+ * Counts distinct active, non-deleted users holding `users:manage`.
+ *
+ * Intended for display and cheap pre-checks; the authoritative last-admin guard
+ * still runs inside a transaction via `lockActiveAdminIds`.
+ *
+ * @returns Number of active administrators, possibly zero.
+ */
 export async function countActiveAdmins(): Promise<number> {
   const [row] = await getDb()
     .select({ count: sql<number>`count(distinct ${users.id})::int` })
@@ -92,17 +156,39 @@ export async function countActiveAdmins(): Promise<number> {
   return row.count;
 }
 
+/**
+ * A user as rendered by the admin table: profile fields plus granted keys.
+ *
+ * `permissions` is normalized to `ALL_PERMISSIONS` order and never contains
+ * unknown keys, so the UI can render a fixed checkbox set.
+ */
 export type UserListItem = {
   id: string;
   email: string;
   displayName: string;
+  /** False when an administrator has disabled the account. */
   isActive: boolean;
+  /** Set once the account is soft-deleted; the row is retained for history. */
   deletedAt: Date | null;
+  /** Most recent successful sign-in, or null when the user never signed in. */
   lastSignInAt: Date | null;
+  /** Entra object id once linked; null for local dev identities and new users. */
   externalIdentityId: string | null;
+  /** Granted capability keys, in canonical order. */
   permissions: string[];
 };
 
+/**
+ * Lists users for the admin table, optionally including soft-deleted rows.
+ *
+ * The search term is matched case-insensitively against email and display name
+ * using `lower(...) LIKE`, so "Ada" finds "ada@…". Permissions are aggregated in
+ * SQL and re-ordered in JS to `ALL_PERMISSIONS`.
+ *
+ * @param query - Free-text filter; whitespace-only is treated as no filter.
+ * @param options.includeRemoved - When true, soft-deleted users are included.
+ * @returns Users ordered by display name.
+ */
 export async function listUsers(
   query = "",
   options: { includeRemoved?: boolean } = {},
@@ -146,11 +232,36 @@ export async function listUsers(
   }));
 }
 
+/**
+ * Loads one user by id, including soft-deleted accounts.
+ *
+ * Built on `listUsers` so permission shaping stays identical to the table view;
+ * the dataset is small enough that a filtered scan is acceptable.
+ *
+ * @param id - User id to find.
+ * @returns The user, or null when no row matches.
+ */
 export async function getUser(id: string): Promise<UserListItem | null> {
   const rows = await listUsers();
   return rows.find((row) => row.id === id) ?? null;
 }
 
+/**
+ * Provisions a local account and its initial permission grants.
+ *
+ * The email is trimmed and lowercased before the uniqueness check, matching the
+ * `lower(email)` unique index, so casing cannot create a second account. At
+ * least one permission is required — an account with no capability is useless
+ * and confuses the admin UI. The user, grants, and audit row share one
+ * transaction, so a partial create is impossible.
+ *
+ * @param input.actorUserId - Administrator performing the create, for audit.
+ * @param input.email - Address to normalize, validate, and store.
+ * @param input.displayName - Display name; falls back to the email when blank.
+ * @param input.permissions - Requested keys; unknown keys are dropped.
+ * @returns The new user's id, or a typed `AdminFailure`.
+ * @throws Rethrows unexpected database errors (e.g. connection loss).
+ */
 export async function createUser(input: {
   actorUserId: string;
   email: string;
@@ -210,6 +321,19 @@ export async function createUser(input: {
   });
 }
 
+/**
+ * Replaces a user's entire permission set with the requested one.
+ *
+ * The before/after diff is written to the audit log. Demoting the last active
+ * administrator is refused: `lockActiveAdminIds` takes row locks first so two
+ * concurrent demotions cannot both observe "someone else is still admin".
+ *
+ * @param input.actorUserId - Administrator performing the change, for audit.
+ * @param input.userId - Account whose grants are replaced.
+ * @param input.permissions - Desired keys; unknown keys are dropped.
+ * @returns The granted/revoked diff, or `not-found`/`last-admin`.
+ * @throws Rethrows unexpected database errors.
+ */
 export async function updatePermissions(input: {
   actorUserId: string;
   userId: string;
@@ -277,6 +401,20 @@ export async function updatePermissions(input: {
   });
 }
 
+/**
+ * Enables or disables an account.
+ *
+ * Disabling deletes the user's sessions in the same transaction so an active
+ * cookie stops working immediately rather than at the next session refresh.
+ * Administrators cannot disable themselves, and the last active admin cannot be
+ * disabled.
+ *
+ * @param input.actorUserId - Administrator performing the change, for audit.
+ * @param input.userId - Account to toggle.
+ * @param input.isActive - Desired state.
+ * @returns The applied state, or `not-found`/`self-lockout`/`last-admin`.
+ * @throws Rethrows unexpected database errors.
+ */
 export async function setUserActive(input: {
   actorUserId: string;
   userId: string;
@@ -337,9 +475,17 @@ export async function setUserActive(input: {
 }
 
 /**
+ * Soft-deletes an account.
+ *
  * Removal is soft: the row stays because inspections reference it, and the
  * audit trail needs a stable identity. Sessions are destroyed and the account
- * can no longer sign in.
+ * can no longer sign in. Self-removal and removing the last administrator are
+ * refused.
+ *
+ * @param input.actorUserId - Administrator performing the removal, for audit.
+ * @param input.userId - Account to remove.
+ * @returns `{ removed: true }`, or `not-found`/`self-lockout`/`last-admin`.
+ * @throws Rethrows unexpected database errors.
  */
 export async function removeUser(input: {
   actorUserId: string;
@@ -395,6 +541,13 @@ export async function removeUser(input: {
   });
 }
 
+/**
+ * One audit event joined to the acting user's display fields.
+ *
+ * `before`/`after` are raw `jsonb` snapshots whose shape depends on `action`.
+ * Actor fields are null when the event was system-initiated or the actor is
+ * otherwise unknown to the join.
+ */
 export type AuditRow = {
   id: number;
   action: string;
@@ -407,6 +560,14 @@ export type AuditRow = {
   actorEmail: string | null;
 };
 
+/**
+ * Returns the newest audit events first, limited for admin display.
+ *
+ * Ordering falls back to `id` so events sharing a timestamp stay deterministic.
+ *
+ * @param limit - Maximum rows to return; defaults to 100.
+ * @returns Audit rows newest-first.
+ */
 export async function listAuditEvents(limit = 100): Promise<AuditRow[]> {
   const rows = await getDb()
     .select({
@@ -428,6 +589,12 @@ export async function listAuditEvents(limit = 100): Promise<AuditRow[]> {
   return rows;
 }
 
+/**
+ * Lists every permission definition, ordered by key.
+ *
+ * Backs the permission picker; human-readable labels live in
+ * `permissions.description`.
+ */
 export async function listPermissionCatalogue() {
   return getDb().select().from(permissions).orderBy(permissions.key);
 }

@@ -17,11 +17,26 @@ import {
 } from "@/lib/doors";
 import { getSessionUser } from "@/lib/session";
 
+/** Browser title for the `/admin/doors/print` sheet. */
 export const metadata = { title: "QR sheet" };
 
+/** Strict UUID shape used to validate the optional `?door=` id. */
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * One printable QR label for a door.
+ *
+ * Shows the generated QR image (served by `/api/doors/<id>/qr`), the door code,
+ * room/label line, and a "Scan to report" caption. Print-specific classes strip
+ * card colors and shrink the QR; `break-inside-avoid` keeps a label from being
+ * split across pages.
+ *
+ * **Props:**
+ * - `door` — Door row supplying id, code, room, and label.
+ * - `large` — Renders the single-door variant at a bigger size.
+ * @returns The label card.
+ */
 function DoorLabel({
   door,
   large = false,
@@ -51,6 +66,20 @@ function DoorLabel({
   );
 }
 
+/**
+ * Authorized body of the printable QR sheet.
+ *
+ * Redirects anonymous visitors to `/login?next=/admin/doors/print` and shows a
+ * denial card without `doors:manage`. An optional `?door=<uuid>` selects a single
+ * label: a malformed id or an id that no longer exists triggers `notFound()`.
+ * Without the param it lists every active door. With one door selected, a
+ * disabled door's sheet still prints but the on-screen header warns that scans
+ * will be refused. The back link and `PrintButton` are hidden when printing.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the optional `door` param.
+ * @returns The label sheet, a denial card, or a 404.
+ */
 async function Sheet({
   searchParams,
 }: {
@@ -152,6 +181,17 @@ async function Sheet({
   );
 }
 
+/**
+ * Route `/admin/doors/print` — printable sheet of door QR labels.
+ *
+ * Requires a session with `doors:manage`. The `main` element widens and drops
+ * padding under `print:` so the browser printout is edge-to-edge. The body
+ * streams from `Sheet` behind a `Suspense` skeleton.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the optional `door` param.
+ * @returns The print sheet page shell.
+ */
 export default function PrintSheetPage({
   searchParams,
 }: {

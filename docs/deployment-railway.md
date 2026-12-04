@@ -1,3 +1,9 @@
+---
+title: Railway deployment
+group: Operations
+weight: 2
+---
+
 # Deploying to Railway (production)
 
 This is the runbook for putting the Door Security Inspection System on Railway

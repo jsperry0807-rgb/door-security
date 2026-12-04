@@ -5,6 +5,13 @@ import { MapPin } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
+/**
+ * The minimal door shape the plan needs to draw a marker.
+ *
+ * Marker coordinates are normalized to the image (0..1 on each axis). A `null`
+ * on either axis means the door has not been placed yet; it is counted in the
+ * "unplaced" summary instead of being drawn.
+ */
 export type PlanDoor = {
   code: string;
   label: string;
@@ -12,6 +19,12 @@ export type PlanDoor = {
   markerY: number | null;
 };
 
+/**
+ * Props for `FloorPlan`.
+ *
+ * `onSelect` is optional so the plan can be used as a read-only illustration;
+ * when omitted the buttons still render and focus but do nothing.
+ */
 type FloorPlanProps = {
   imageSrc: string;
   planWidth: number;
@@ -32,6 +45,23 @@ type FloorPlanProps = {
  *
  * The selected door gets a ring and a code chip; markers are real buttons so
  * the map is keyboard operable.
+ *
+ * The image is laid out with an aspect ratio derived from `planWidth` and
+ * `planHeight`, so normalized marker positions stay accurate at any zoom. A
+ * small control cluster offers discrete 1×–3× zoom; zooming past 1× switches
+ * the frame to a scrollable, height-capped viewport. Unplaced doors are
+ * summarized below the plan rather than drawn.
+ *
+ * **Props:**
+ * - `imageSrc` — URL of the scanned hallway plan.
+ * - `planWidth` — Intrinsic plan width in pixels (for the aspect ratio).
+ * - `planHeight` — Intrinsic plan height in pixels (for the aspect ratio).
+ * - `doors` — All doors; ones without coordinates are skipped.
+ * - `selectedCode` — Door code to highlight, or `null` for none.
+ * - `onSelect` — Called with the door code when a marker is clicked.
+ * - `className` — Extra classes for the outer column.
+ * - `labels` — Optional per-code marker text, e.g. an unsecured count.
+ * - `alertCodes` — Codes drawn in the destructive/alert style.
  */
 export function FloorPlan({
   imageSrc,
@@ -170,6 +200,16 @@ export function FloorPlan({
   );
 }
 
+/**
+ * Floating code label pinned next to the selected marker.
+ *
+ * Renders nothing when the door is missing or unplaced, so the caller can pass
+ * the result of a lookup without extra guards. It is `pointer-events-none`, so
+ * it never blocks clicks on markers underneath.
+ *
+ * **Props:**
+ * - `door` — Door to label; may be `undefined`.
+ */
 function SelectedChip({ door }: { door?: PlanDoor }) {
   if (!door || door.markerX === null || door.markerY === null) return null;
 

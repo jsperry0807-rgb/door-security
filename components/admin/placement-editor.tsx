@@ -8,6 +8,19 @@ import { Button } from "@/components/ui/button";
 /**
  * Click-to-place marker editor. Stores normalized 0..1 coordinates in hidden
  * inputs, which is the same space `doors.marker_x/marker_y` uses.
+ *
+ * The form that wraps this component submits the two hidden fields
+ * (`markerX`/`markerY`), so no client-side JS is needed to persist a position.
+ * Coordinates are clamped to 0..1 and rounded to four decimals; the same
+ * discrete zoom control as `FloorPlan` makes precise placement easier.
+ * Clearing the point empties the inputs, which the server treats as unplaced.
+ *
+ * **Props:**
+ * - `imageSrc` — URL of the scanned hallway plan.
+ * - `planWidth` — Intrinsic plan width, used for the aspect ratio.
+ * - `planHeight` — Intrinsic plan height, used for the aspect ratio.
+ * - `initialX` — Existing normalized x, or `null` when unplaced.
+ * - `initialY` — Existing normalized y, or `null` when unplaced.
  */
 export function PlacementEditor({
   imageSrc,

@@ -3,6 +3,15 @@
  * than trusting that migrations ran.
  *
  * Usage: pnpm db:verify
+ *
+ * Read-only against the database named by `DATABASE_URL` and `.env.local`
+ * (optional). It checks that the expected tables exist, that the append-only
+ * triggers and inspection indexes are present, and that a no-op UPDATE on
+ * `inspections` is actually rejected.
+ *
+ * Non-destructive: the only write attempted is `update ... set status = status`,
+ * which the trigger should refuse. Safe to run any number of times, including
+ * against an empty database (the immutability probe is then skipped).
  */
 import { sql } from "drizzle-orm";
 
@@ -14,8 +23,27 @@ try {
   // Optional when DATABASE_URL is already exported.
 }
 
+/**
+ * One named result row printed by `main`, and the aggregate it feeds.
+ *
+ * `ok` is the pass/fail bit; `detail` is human-readable evidence (the offending
+ * or discovered names) shown next to the PASS/FAIL mark.
+ */
 type Check = { name: string; ok: boolean; detail: string };
 
+/**
+ * Runs every schema invariant and prints a PASS/FAIL line per check.
+ *
+ * Invariants verified:
+ *   1. all expected tables (`doors`, `inspections`, `audit_events`, …) exist
+ *   2. `inspections` and `audit_events` carry their append-only triggers
+ *   3. the door/time and time indexes on `inspections` exist
+ *   4. an UPDATE on an existing inspection is rejected with SQLSTATE `23001`
+ *
+ * A failure means the live database diverged from the migrations — the app
+ * would either break or silently accept history rewrites. Sets `process.exitCode`
+ * to 1 when any check fails so CI can gate on it.
+ */
 async function main(): Promise<void> {
   const db = getDb();
   const checks: Check[] = [];

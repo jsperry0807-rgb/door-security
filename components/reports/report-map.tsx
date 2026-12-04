@@ -4,6 +4,12 @@ import { useRouter } from "next/navigation";
 
 import { FloorPlan, type PlanDoor } from "@/components/floorplan/floor-plan";
 
+/**
+ * Props for `ReportMap`.
+ *
+ * `doors` extends the shared plan shape with the internal id used for links and
+ * the range-scoped unsecured count used for marker labels.
+ */
 type ReportMapProps = {
   imageSrc: string;
   planWidth: number;
@@ -14,8 +20,24 @@ type ReportMapProps = {
 };
 
 /**
+ * Reports view of the floor plan: markers carry unsecured-report counts and
+ * clicking one opens that door's detail page.
+ *
  * Numbers are unsecured reports inside the selected range, not an all-time
  * total — the date filter is the first thing a viewer should disbelieve.
+ *
+ * Doors with a positive count get a numbered, alert-styled marker and their code
+ * is pushed into `alertCodes`; everything else stays in the neutral style. A
+ * legend below the plan explains both styles. Navigation uses `useRouter`, so
+ * the caller can supply a different destination via `hrefFor` (as the demo
+ * does).
+ *
+ * **Props:**
+ * - `imageSrc` — URL of the scanned hallway plan.
+ * - `planWidth` — Intrinsic plan width, for the aspect ratio.
+ * - `planHeight` — Intrinsic plan height, for the aspect ratio.
+ * - `doors` — Doors with their ids and range-scoped unsecured counts.
+ * - `hrefFor` — Optional override for a door's detail URL.
  */
 export function ReportMap({
   imageSrc,

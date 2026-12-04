@@ -20,8 +20,23 @@ import { formatInSchoolZone } from "@/lib/format";
 import { getSessionUser } from "@/lib/session";
 import { doors, inspections } from "@/db/schema";
 
+/** Browser title for the `/inspect/submitted` confirmation route. */
 export const metadata = { title: "Inspection recorded" };
 
+/**
+ * Confirmation card for a just-submitted inspection.
+ *
+ * Requires a session (`/login?next=/inspect` otherwise). The inspection is
+ * selected by id **and** `userId`, so a confirmation link only resolves for the
+ * account that recorded it; a valid id belonging to someone else renders the
+ * "Inspection not found" card instead of leaking another reporter's data. On
+ * success it shows the door, status badge, and both the school-zone and UTC
+ * timestamps from the server clock.
+ *
+ * **Props:**
+ * - `id` — UUID of the inspection to confirm.
+ * @returns The receipt card or the not-found card.
+ */
 async function Confirmation({ id }: { id: string }) {
   const user = await getSessionUser();
   if (!user) {
@@ -142,6 +157,16 @@ async function Confirmation({ id }: { id: string }) {
   );
 }
 
+/**
+ * Route `/inspect/submitted` — receipt shown after a successful report.
+ *
+ * Displays no data itself; it frames `ConfirmationLoader` in a `Suspense`
+ * skeleton while the `?id` param is awaited and looked up.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the `id` query param.
+ * @returns The confirmation page shell.
+ */
 export default function SubmittedPage({
   searchParams,
 }: {
@@ -160,6 +185,17 @@ export default function SubmittedPage({
   );
 }
 
+/**
+ * Validate the `?id=` param before handing it to `Confirmation`.
+ *
+ * Requires a 36-character hex/hyphen UUID shape; anything missing or malformed
+ * (including hand-typed URLs) renders a "Missing inspection reference" card
+ * with a link back to `/inspect` rather than hitting the database.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the `id` query param.
+ * @returns `Confirmation` for a well-formed id, or the missing-reference card.
+ */
 async function ConfirmationLoader({
   searchParams,
 }: {

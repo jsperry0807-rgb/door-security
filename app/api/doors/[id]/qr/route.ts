@@ -6,10 +6,21 @@ import { appBaseUrl } from "@/lib/base-url";
 import { getDoorAdmin } from "@/lib/doors";
 
 /**
- * QR code for a door, as SVG so it prints sharply at any size.
+ * `GET /api/doors/:id/qr` — QR code for a door, as SVG so it prints sharply
+ * at any size.
  *
- * The payload is a URL with the door code — never a credential. Scanning it
- * identifies a door; it does not prove anyone was standing there.
+ * Requires `doors:manage`: the code encodes a URL, but it is still inventory
+ * metadata, not public signage. The payload is a URL with the door code — never
+ * a credential. Scanning it identifies a door; it does not prove anyone was
+ * standing there.
+ *
+ * Path parameter `id` is the door UUID. The QR target is built from
+ * `appBaseUrl()`, so a printed label always points at the public host.
+ *
+ * @param _request - Unused; the route takes no query parameters or body.
+ * @param context - Provides the awaited route `params`, including `id`.
+ * @returns `200` with `image/svg+xml`, `404` `{ error }` for an unknown door,
+ *   or the `401`/`403` JSON produced by `guarded`.
  */
 export async function GET(
   _request: Request,

@@ -5,12 +5,37 @@ import { redirect } from "next/navigation";
 import { createInspection, inspectionSubmissionSchema } from "@/lib/inspections";
 import { getSessionUser } from "@/lib/session";
 
+/**
+ * State returned to the inspection form when a submit fails.
+ *
+ * `null` means no error has occurred yet. `doorCode` is echoed back so a failed
+ * submit does not clear the user's door selection.
+ */
 export type SubmitState = {
   error?: string;
   /** Kept so the user's door choice survives a failed submit. */
   doorCode?: string;
 } | null;
 
+/**
+ * Records an inspection from the public inspection form.
+ *
+ * Identity and permission come from the session (`getSessionUser`), never from
+ * the form: an unauthenticated visitor is redirected to sign-in with a return
+ * path, and a user without `inspections:create` is sent to `/access-denied`.
+ * Reads `doorCode`, `status`, and `submissionId` from the form, validated by
+ * `inspectionSubmissionSchema`.
+ *
+ * `createInspection` enforces door existence, active status, the two allowed
+ * statuses, per-user rate limiting, and `submissionId` idempotency, so a
+ * double-tap of the submit button cannot create duplicate rows.
+ *
+ * @param _previous - Prior `SubmitState` from `useActionState`, unused.
+ * @param formData - The submitted inspection form.
+ * @returns `SubmitState` with a friendly `error` and preserved `doorCode` on
+ *   validation or domain failure. On success it redirects to
+ *   `/inspect/submitted?id=…` and never returns a value.
+ */
 export async function submitInspection(
   _previous: SubmitState,
   formData: FormData,

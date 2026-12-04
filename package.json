@@ -18,7 +18,9 @@
     "db:import-doors": "tsx db/import-doors.ts",
     "db:verify": "tsx db/verify.ts",
     "db:demo:setup": "tsx tools/setup-demo-db.ts",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "docs:build": "typedoc",
+    "docs:watch": "typedoc --watch"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",
@@ -52,6 +54,7 @@
     "postcss": "^8.5.33",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
+    "typedoc": "^0.28.20",
     "typescript": "^5"
   },
   "packageManager": "pnpm@11.24.0",

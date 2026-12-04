@@ -1,4 +1,13 @@
+---
+title: Next.js implementation plan
+group: Reference
+weight: 4
+---
+
 # Door Security — Next.js Implementation Plan
+
+> Historical planning document. Some choices have since evolved; see
+> [Architecture](./architecture.md) for the current design.
 
 **Target stack:** Next.js (App Router) + TypeScript + PostgreSQL + SVG floor plans
 **Derived from:** `door_security_requirements.md` v1.0 (Oct 20, 2026)

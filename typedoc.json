@@ -1,0 +1,63 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "Door Security Inspection System",
+  "entryPoints": ["lib", "db", "app", "components", "tools", "proxy.ts"],
+  "entryPointStrategy": "expand",
+  "exclude": [
+    "**/*.spec.ts",
+    "**/*.test.ts",
+    "**/*.mjs",
+    "**/components/ui/**",
+    "**/tests/**",
+    "**/node_modules/**",
+    "**/.next/**"
+  ],
+  "excludePrivate": true,
+  "excludeProtected": true,
+  "excludeInternal": true,
+  "excludeNotDocumented": false,
+  "readme": "docs/index.md",
+  "projectDocuments": [
+    "docs/getting-started.md",
+    "docs/architecture.md",
+    "docs/features.md",
+    "docs/security.md",
+    "docs/data-model.md",
+    "docs/api.md",
+    "docs/development.md",
+    "docs/operations.md",
+    "docs/deployment-railway.md",
+    "docs/door_security_requirements.md",
+    "docs/nextjs_implementation_plan.md"
+  ],
+  "out": "docs-site",
+  "githubPages": true,
+  "cleanOutputDir": true,
+  "highlightLanguages": [
+    "ts",
+    "tsx",
+    "js",
+    "jsx",
+    "json",
+    "jsonc",
+    "bash",
+    "shell",
+    "sql",
+    "powershell",
+    "yaml",
+    "diff",
+    "text"
+  ],
+  "includeVersion": true,
+  "categorizeByGroup": true,
+  "navigationLinks": {
+    "GitHub": "https://github.com/jsperry0807-rgb/door-security"
+  },
+  "validation": {
+    "notExported": false,
+    "notDocumented": false,
+    "invalidLink": true,
+    "invalidPath": true,
+    "rewrittenLink": true
+  }
+}

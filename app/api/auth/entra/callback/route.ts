@@ -17,6 +17,10 @@ import {
   sessionCookieOptions,
 } from "@/lib/session";
 
+/**
+ * Maps an internal failure reason to the `?error=` value shown on `/login`.
+ * Keeping the mapping here means no raw error text ever reaches the URL.
+ */
 const FAILURE_REDIRECTS: Record<string, string> = {
   "invalid-state": "entra-state",
   "token-exchange-failed": "entra-token",
@@ -26,6 +30,23 @@ const FAILURE_REDIRECTS: Record<string, string> = {
   "identity-mismatch": "entra-mismatch",
 };
 
+/**
+ * `GET /api/auth/entra/callback` — completes the Entra ID sign-in.
+ *
+ * Public by design: it is the browser's return leg from Microsoft. The handler
+ * validates the OAuth `state` against the httpOnly cookie, exchanges the code
+ * with the PKCE verifier, verifies the token nonce, then resolves the identity
+ * to a local user via `resolveEntraUser`. Only then is a database session
+ * created, so deactivation and permission revocation apply on the next request.
+ *
+ * Accepts query parameters `code` and `state` from Microsoft, or `error` when
+ * the user cancelled. Every redirect targets `appBaseUrl()`, never the request
+ * host, because Railway's proxy can expose an internal address.
+ *
+ * @param request - The callback URL with `code`/`state` or `error`.
+ * @returns A `302` to the safe `next` path on success, or to
+ *   `/login?error=…` on any failure. Flow cookies are cleared in both cases.
+ */
 export async function GET(request: Request): Promise<Response> {
   // Defensive: `cookies()` already makes this dynamic, but the route must never
   // be evaluated at build time — it reads the client secret and exchanges codes.
@@ -59,6 +80,14 @@ export async function GET(request: Request): Promise<Response> {
   const nextCookie = cookieStore.get(ENTRA_NEXT_COOKIE)?.value ?? "/";
   const next = safeInternalPath(nextCookie);
 
+  /**
+   * Redirects to `/login` with the mapped error code and clears all four flow
+   * cookies, so a stale state or verifier cannot be replayed on the next try.
+   *
+   * @param reason - Internal failure key from `completeEntraSignIn` or
+   *   `resolveEntraUser`.
+   * @returns A redirect response that deletes the flow cookies.
+   */
   function fail(reason: keyof typeof FAILURE_REDIRECTS): NextResponse {
     const response = NextResponse.redirect(
       new URL(`/login?error=${FAILURE_REDIRECTS[reason]}`, origin),

@@ -13,6 +13,8 @@
  *
  * Resolved per call rather than at module load so the value comes from the
  * running process (and `next build` never needs it).
+ *
+ * @returns The public origin with no trailing slash.
  */
 export function appBaseUrl(): string {
   const explicit = process.env.APP_BASE_URL?.trim();
@@ -40,8 +42,17 @@ export function appBaseUrl(): string {
   return "http://localhost:3000";
 }
 
+/**
+ * Ensures the missing-origin warning is logged at most once per process, so a
+ * misconfigured deployment does not flood the logs on every request.
+ */
 let warnedAboutMissingOrigin = false;
 
+/**
+ * Removes trailing slashes so joining paths never produces `//`.
+ *
+ * @param value - Origin or URL.
+ */
 function stripTrailingSlash(value: string): string {
   return value.replace(/\/+$/, "");
 }

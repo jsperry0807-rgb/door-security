@@ -10,8 +10,20 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
+/** Browser title for the `/access-denied` route. */
 export const metadata = { title: "Access denied" };
 
+/**
+ * Route `/access-denied` — the shared "you lack the permission" screen.
+ *
+ * Shown when a signed-in account reaches a page whose capability gate it does
+ * not satisfy. It is intentionally static: it performs no auth check of its own
+ * and reads no data, so it is safe to render for any visitor. It explains that
+ * permissions are per capability and links back to the status page or to
+ * `/login` so the visitor can switch accounts.
+ *
+ * @returns A centered card with the denial explanation and exit links.
+ */
 export default function AccessDeniedPage() {
   return (
     <main id="main" className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-16">

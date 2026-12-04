@@ -10,6 +10,16 @@ import { addDays } from "@/lib/reports";
 /**
  * Presets are links, custom dates are a GET form: the report is fully
  * addressable, shareable, and survives a reload.
+ *
+ * The current preset (relative to `range.today`) is highlighted, and the
+ * resolved from/to/days summary is shown inline. The custom form submits
+ * `from`/`to` query params to `basePath`; the server parses, clamps, and
+ * validates them, so this component does no date math beyond building preset
+ * hrefs.
+ *
+ * **Props:**
+ * - `range` — Resolved range to display and pre-fill.
+ * - `basePath` — Report route the presets and form submit to.
  */
 export function DateRangeForm({
   range,

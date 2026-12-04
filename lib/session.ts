@@ -11,13 +11,30 @@ import { SESSION_COOKIE, SESSION_TTL_MS } from "./session-constants";
 
 export { SESSION_COOKIE, SESSION_TTL_MS };
 
+/**
+ * The authenticated principal attached to a request.
+ *
+ * `permissions` is re-read from the database on every lookup; nothing here is
+ * trusted from the cookie, which only carries an opaque token.
+ */
 export type SessionUser = {
   id: string;
   email: string;
   displayName: string;
+  /** Granted capability keys, refreshed per request. */
   permissions: PermissionKey[];
 };
 
+/**
+ * Creates a new opaque session row for a user.
+ *
+ * The token is 32 random bytes rendered as hex — unguessable and unrelated to
+ * the user id. The expiry is computed once and stored so the database, not the
+ * app server's clock, decides whether the session is still valid.
+ *
+ * @param userId - Account that will own the session.
+ * @returns The raw token (safe to put in the cookie) and its expiry.
+ */
 export async function createSession(
   userId: string,
 ): Promise<{ token: string; expires: Date }> {
@@ -29,10 +46,27 @@ export async function createSession(
   return { token, expires };
 }
 
+/**
+ * Deletes a session row, making the token unusable immediately.
+ *
+ * Deletion is by primary key, so a replayed sign-out is harmless.
+ *
+ * @param token - Raw session token from the cookie.
+ */
 export async function destroySession(token: string): Promise<void> {
   await getDb().delete(sessions).where(eq(sessions.sessionToken, token));
 }
 
+/**
+ * Cookie attributes for the session token.
+ *
+ * `httpOnly` blocks script access, `sameSite: "lax"` limits cross-site sends,
+ * and `secure` is enabled only in production so local HTTP development still
+ * works. The path is `/` so every route sees the cookie.
+ *
+ * @param expires - Absolute expiry matching the stored session row.
+ * @returns Options accepted by `cookies().set`.
+ */
 export function sessionCookieOptions(expires: Date) {
   return {
     name: SESSION_COOKIE,
@@ -50,6 +84,8 @@ export function sessionCookieOptions(expires: Date) {
  * - a user that has been deactivated or removed
  *
  * Always re-reads user state: never trust permissions carried in a cookie.
+ *
+ * @returns The active session user, or null when unauthenticated.
  */
 export async function getSessionUser(): Promise<SessionUser | null> {
   const cookieStore = await cookies();
@@ -59,7 +95,16 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   return loadSessionUser(token);
 }
 
-/** Same as getSessionUser, but for an explicit token (tests, tooling). */
+/**
+ * Same as `getSessionUser`, but for an explicit token (tests, tooling).
+ *
+ * Expiry is compared with the database clock (`now()`) rather than JS time, so
+ * serverless instances with skewed clocks cannot extend or truncate a session.
+ * A user disabled or soft-deleted after sign-in resolves to null.
+ *
+ * @param token - Raw session token, typically read from the cookie.
+ * @returns The authenticated user with fresh permissions, or null.
+ */
 export async function loadSessionUser(
   token: string,
 ): Promise<SessionUser | null> {

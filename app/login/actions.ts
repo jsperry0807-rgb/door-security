@@ -15,16 +15,34 @@ import {
 } from "@/lib/session";
 import { users } from "@/db/schema";
 
+/**
+ * Sanitises the post-sign-in destination read from the form.
+ *
+ * `safeInternalPath` rejects absolute URLs and protocol-relative paths, so a
+ * crafted `next` value cannot turn the local sign-in into an open redirect.
+ *
+ * @param value - Raw `next` form entry, possibly `null` or a `File`.
+ * @returns A safe internal path, falling back to `/`.
+ */
 function safeNext(value: FormDataEntryValue | null): string {
   return safeInternalPath(typeof value === "string" ? value : "");
 }
 
 /**
- * Local development sign-in.
+ * Local development sign-in with email and password.
+ *
+ * Reads `email`, `password`, and `next` from the form. `verifyDevCredentials`
+ * checks the credentials and that the account is active; failures redirect to
+ * `/login?error=…` with the sanitised `next` preserved. On success it creates a
+ * database session, stamps `lastSignInAt`, sets the httpOnly session cookie,
+ * and redirects to the safe `next` path.
  *
  * Deliberately not Auth.js "Credentials": that provider cannot use database
  * sessions, and database sessions are what make deactivation and permission
  * revocation take effect on the very next request.
+ *
+ * @param formData - The submitted sign-in form.
+ * @returns Never returns; every path ends in `redirect()`.
  */
 export async function devSignIn(formData: FormData): Promise<never> {
   const email = String(formData.get("email") ?? "");
@@ -59,6 +77,15 @@ export async function devSignIn(formData: FormData): Promise<never> {
   redirect(next);
 }
 
+/**
+ * Ends the current session.
+ *
+ * Reads the session token from the cookie, deletes the database row so the
+ * token cannot be replayed, removes the cookie, and redirects to `/login`. A
+ * missing cookie is treated as already signed out.
+ *
+ * @returns Never returns; always redirects to `/login`.
+ */
 export async function signOut(): Promise<never> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;

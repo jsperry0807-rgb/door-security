@@ -10,6 +10,12 @@
  *   4. re-enables the trigger and records a `door.purge` audit event.
  *
  * Users, permissions, floors, and the audit log are untouched.
+ *
+ * Reads `.env.local` (optional) and writes to the database named by
+ * `DATABASE_URL`, plus a timestamped file under `backups/`. DESTRUCTIVE: it
+ * permanently removes all doors and inspections and clears `submission_attempts`
+ * (but first snapshots doors and inspections to disk). Requires the `--yes`
+ * flag; without it the script refuses to run.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,6 +31,16 @@ try {
   // Optional when the environment already has the values.
 }
 
+/**
+ * Snapshots doors and inspections, purges them, and records an audit event.
+ *
+ * Refuses to proceed without `--yes`. The snapshot is written before any
+ * deletion so the data can be restored if needed. `submission_attempts` is also
+ * cleared so a subsequent seed does not inherit stale rate-limit state.
+ *
+ * @throws If the database read/write or snapshot write fails; the transaction
+ *   rolls back on error, leaving the trigger state intact.
+ */
 async function main(): Promise<void> {
   if (!process.argv.includes("--yes")) {
     console.error(

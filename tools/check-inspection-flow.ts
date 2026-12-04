@@ -14,6 +14,17 @@
  * append-only; the real inspections are marked with a sentinel note).
  *
  *   pnpm tsx tools/check-inspection-flow.ts
+ *
+ * Reads `.env.local` (optional) and the database named by `DATABASE_URL`. It
+ * requires `reporter@example.edu` and at least two active doors from
+ * `pnpm db:seed`, and it writes real `inspections` rows tagged with
+ * `SENTINEL`.
+ *
+ * Re-running is safe but not clean: each run adds a handful of sentinel rows to
+ * the append-only history by design (they are the proof the rules work). The
+ * attempt ledger and temporary door are deleted at the end. A failure means an
+ * inspection rule regressed — duplicate, replay, validation, or rate-limit —
+ * and the process exits non-zero.
  */
 import { randomUUID } from "node:crypto";
 
@@ -29,8 +40,23 @@ try {
   // Optional when the environment already has the values.
 }
 
+/**
+ * Note applied to every inspection this script writes.
+ *
+ * It makes the synthetic rows identifiable in the append-only history, since
+ * they cannot be deleted afterwards.
+ */
 const SENTINEL = "flow-check";
 
+/**
+ * Runs the seven inspection rules and prints a PASS/FAIL line per rule.
+ *
+ * Requires seeded data (`reporter@example.edu` plus two active doors) and a
+ * clean attempt ledger for that user, which it clears first. Temp doors and the
+ * attempt ledger are removed afterwards; inspection rows remain by design.
+ *
+ * @throws If seeded data is missing or the database errors mid-run.
+ */
 async function main(): Promise<void> {
   const db = getDb();
   const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
@@ -60,6 +86,11 @@ async function main(): Promise<void> {
   // Clean slate for this user's attempt ledger so the limit test is honest.
   await db.delete(submissionAttempts).where(eq(submissionAttempts.userId, user.id));
 
+  /**
+   * Counts this user's inspections, used to prove a write did or did not occur.
+   *
+   * @returns The number of `inspections` rows owned by the seeded reporter.
+   */
   async function countInspections(): Promise<number> {
     const [row] = await db
       .select({ count: sql<number>`count(*)::int` })

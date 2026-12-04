@@ -6,6 +6,7 @@ import { FlaskConical } from "lucide-react";
 import { BrandLockup } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
 
+/** Metadata for the demo area: noindex/nofollow so sample data stays unlisted. */
 export const metadata: Metadata = {
   title: "Demo — Door Security",
   description: "A sandbox copy of the door security app with sample data.",
@@ -15,6 +16,16 @@ export const metadata: Metadata = {
 /**
  * Demo shell: no account chip, no sign-out, and a banner that never lets anyone
  * forget they are looking at sample data.
+ *
+ * Wraps `/demo/*` in its own header (brand lockup, "Demo" badge, Overview and
+ * "Try an inspection" links), a persistent amber banner with an "Exit demo"
+ * link back to `/`, and a footer reminding testers that the data lives in a
+ * separate database reset by `pnpm db:demo:setup`. It enforces no auth: the demo
+ * is deliberately open and unauthenticated.
+ *
+ * **Props:**
+ * - `children` — The demo route's content.
+ * @returns The demo chrome around `children`.
  */
 export default function DemoLayout({ children }: { children: ReactNode }) {
   return (

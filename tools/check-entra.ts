@@ -7,6 +7,15 @@
  *
  * The token exchange itself needs Microsoft's servers and a real user, so it is
  * verified manually (and by the browser suites) rather than here.
+ *
+ * Reads `.env.local` (optional), the `ENTRA_*` variables, and the database named
+ * by `DATABASE_URL`. When Entra is configured it temporarily inserts a throwaway
+ * `users` row (and a disabled seeded account is probed), then deletes it again;
+ * with no configuration it only reports that fact.
+ *
+ * Safe to re-run. A failure means the authorize URL is missing PKCE/state/nonce,
+ * `safeEqual` is not constant-time/exact, or identity matching could sign in an
+ * unknown, mismatched, or disabled account. Exits non-zero on failure.
  */
 import { createHash } from "node:crypto";
 
@@ -27,11 +36,26 @@ try {
   // Optional when the environment already has the values.
 }
 
+/** Collected results, printed together by `report`. */
 const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
+
+/**
+ * Records one assertion for the final report.
+ *
+ * @param name Human-readable invariant name.
+ * @param ok Whether it held.
+ * @param detail Evidence printed beside the PASS/FAIL mark.
+ */
 function check(name: string, ok: boolean, detail: string) {
   checks.push({ name, ok, detail });
 }
 
+/**
+ * Encodes a buffer as unpadded base64url, the format PKCE requires.
+ *
+ * @param input Raw bytes (the SHA-256 digest of the verifier).
+ * @returns The base64url string without `=` padding.
+ */
 function base64url(input: Buffer): string {
   return input
     .toString("base64")
@@ -40,6 +64,14 @@ function base64url(input: Buffer): string {
     .replace(/=+$/, "");
 }
 
+/**
+ * Checks Entra configuration and identity-matching rules, then reports.
+ *
+ * When Entra is unconfigured it records a single failing check and returns
+ * early. When configured it verifies the authorize URL parameters, the PKCE
+ * challenge, constant-time state comparison, and that `resolveEntraUser` refuses
+ * unknown, mismatched, and disabled accounts while linking a known email by oid.
+ */
 async function main() {
   const config = entraConfig();
 
@@ -182,6 +214,11 @@ async function main() {
   report();
 }
 
+/**
+ * Prints every recorded check and sets the process exit code.
+ *
+ * Exits non-zero when any check failed so the script can gate CI.
+ */
 function report() {
   for (const check of checks) {
     console.log(`${check.ok ? "PASS" : "FAIL"}  ${check.name.padEnd(42)} ${check.detail}`);

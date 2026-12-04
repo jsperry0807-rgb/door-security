@@ -23,8 +23,20 @@ import { listAuditEvents } from "@/lib/admin-users";
 import { formatInSchoolZone } from "@/lib/format";
 import { getSessionUser } from "@/lib/session";
 
+/** Browser title for the `/admin/audit` route. */
 export const metadata = { title: "Audit log" };
 
+/**
+ * Authorized body of the audit log.
+ *
+ * Redirects anonymous visitors to `/login?next=/admin/audit` and renders a
+ * denial card without `users:manage`. Calls `listAuditEvents(200)` to fetch the
+ * 200 newest administrative events (actor, action, target, and before/after
+ * JSON) and renders them as a read-only table; entries are append-only and
+ * cannot be edited or deleted from the UI.
+ *
+ * @returns The audit table, a denial card, or a redirect.
+ */
 async function AuditScreen() {
   const actor = await getSessionUser();
   if (!actor) redirect("/login?next=/admin/audit");
@@ -135,6 +147,14 @@ async function AuditScreen() {
   );
 }
 
+/**
+ * Route `/admin/audit` — read-only log of administrative changes.
+ *
+ * Requires a session with `users:manage`. Renders `AuditScreen` inside a
+ * `Suspense` skeleton; the table lists the 200 most recent events newest-first.
+ *
+ * @returns The audit log page shell.
+ */
 export default function AuditPage() {
   return (
     <main id="main" className="mx-auto w-full max-w-6xl px-4 py-8">

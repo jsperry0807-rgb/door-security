@@ -4,8 +4,21 @@ import { getDb } from "./db";
 import { logAudit } from "./audit";
 import { doors, floors } from "../db/schema";
 
+/**
+ * Allowed door code shape: 1–32 characters, starting alphanumeric, then letters,
+ * digits, dots, underscores, or dashes.
+ *
+ * Codes appear in QR URLs and labels, so the character set is deliberately
+ * conservative and the pattern is mirrored by a `lower(code)` unique index.
+ */
 export const DOOR_CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 
+/**
+ * Machine-readable reason a door management operation was refused.
+ *
+ * Values map to user copy through `DOOR_ERROR_MESSAGES` and never carry SQL or
+ * internal detail.
+ */
 export type DoorFailure =
   | "not-found"
   | "duplicate-code"
@@ -13,8 +26,20 @@ export type DoorFailure =
   | "invalid-marker"
   | "no-floor";
 
+/**
+ * Discriminated result for door administration calls.
+ *
+ * Failures are returned, not thrown, so server actions can render a field-level
+ * message; only unexpected database errors escape.
+ */
 export type DoorResult<T> = { ok: true; data: T } | { ok: false; error: DoorFailure };
 
+/**
+ * User-facing copy for each `DoorFailure`.
+ *
+ * Kept beside the failure union so a new reason is a type error here until a
+ * message exists.
+ */
 export const DOOR_ERROR_MESSAGES: Record<DoorFailure, string> = {
   "not-found": "That door no longer exists.",
   "duplicate-code": "Another door already uses that code.",
@@ -24,6 +49,12 @@ export const DOOR_ERROR_MESSAGES: Record<DoorFailure, string> = {
   "no-floor": "Choose a floor for this door.",
 };
 
+/**
+ * A door as rendered by the admin table, joined to its floor name.
+ *
+ * `markerX`/`markerY` are normalized `0..1` plan coordinates, or null when the
+ * door has not been placed on its floor plan yet.
+ */
 export type DoorAdminItem = {
   id: string;
   code: string;
@@ -36,6 +67,16 @@ export type DoorAdminItem = {
   markerY: number | null;
 };
 
+/**
+ * Lists doors for the admin table, optionally filtered.
+ *
+ * The filter is matched case-insensitively against code, label, and room; a
+ * whitespace-only query lists everything. Only doors on existing floors are
+ * returned because of the inner join. Ordered by code.
+ *
+ * @param query - Free-text filter.
+ * @returns Door rows with their floor names.
+ */
 export async function listDoorsAdmin(query = ""): Promise<DoorAdminItem[]> {
   const term = `%${query.trim().toLowerCase()}%`;
 
@@ -63,6 +104,12 @@ export async function listDoorsAdmin(query = ""): Promise<DoorAdminItem[]> {
   return rows;
 }
 
+/**
+ * Loads one door for editing.
+ *
+ * @param id - Door id.
+ * @returns The door with its floor name, or null when it does not exist.
+ */
 export async function getDoorAdmin(id: string): Promise<DoorAdminItem | null> {
   const rows = await getDb()
     .select({
@@ -84,15 +131,47 @@ export async function getDoorAdmin(id: string): Promise<DoorAdminItem | null> {
   return rows[0] ?? null;
 }
 
+/**
+ * Lists every floor, ordered by name.
+ *
+ * Backs the floor picker on the door form. Floors are reference data and are
+ * seeded rather than managed through the UI.
+ */
 export async function listFloors() {
   return getDb().select().from(floors).orderBy(floors.name);
 }
 
+/**
+ * Rounds a marker coordinate to four decimal places for stable storage.
+ *
+ * Four decimals is roughly sub-centimetre on a typical floor plan and prevents
+ * floating-point noise from producing bogus diff entries.
+ *
+ * @param value - Raw coordinate or null when unplaced.
+ * @returns The rounded value, or null unchanged.
+ */
 function normalizeMarker(value: number | null): number | null {
   if (value === null) return null;
   return Math.round(value * 10_000) / 10_000;
 }
 
+/**
+ * Creates a door after validating its code, marker, and floor.
+ *
+ * Code uniqueness is case-insensitive (`lower(code)`), matching the unique index,
+ * so "d114" cannot be added beside "D114". Markers must fall inside the unit
+ * square, or be null for "not placed". The insert and its audit row commit in
+ * one transaction.
+ *
+ * @param input.actorUserId - Administrator performing the create, for audit.
+ * @param input.code - Door code; trimmed and validated.
+ * @param input.label - Display label; falls back to the code when blank.
+ * @param input.room - Optional room name; blank becomes null.
+ * @param input.floorId - Floor the door belongs to.
+ * @param input.markerX - Normalized x coordinate, or null.
+ * @param input.markerY - Normalized y coordinate, or null.
+ * @returns The new door's id, or a typed `DoorFailure`.
+ */
 export async function createDoor(input: {
   actorUserId: string;
   code: string;
@@ -158,6 +237,23 @@ export async function createDoor(input: {
   });
 }
 
+/**
+ * Updates an existing door's editable fields.
+ *
+ * The duplicate-code check excludes the door being edited, so re-saving an
+ * unchanged code is allowed. Validation mirrors `createDoor`; the old and new
+ * values are written to the audit log in the same transaction.
+ *
+ * @param input.actorUserId - Administrator performing the change, for audit.
+ * @param input.id - Door to update.
+ * @param input.code - New code; trimmed and validated.
+ * @param input.label - New label; falls back to the code when blank.
+ * @param input.room - Optional room name; blank becomes null.
+ * @param input.floorId - Floor the door belongs to.
+ * @param input.markerX - Normalized x coordinate, or null.
+ * @param input.markerY - Normalized y coordinate, or null.
+ * @returns The door id, or `not-found`/`invalid-*`/`duplicate-code`.
+ */
 export async function updateDoor(input: {
   actorUserId: string;
   id: string;
@@ -240,6 +336,14 @@ export async function updateDoor(input: {
 /**
  * Doors are disabled, never deleted: inspections reference them, and a QR code
  * that has already been printed must remain explainable.
+ *
+ * The toggle and its audit row commit together. Re-enabling logs `door.update`,
+ * disabling logs `door.disable`.
+ *
+ * @param input.actorUserId - Administrator performing the change, for audit.
+ * @param input.id - Door to toggle.
+ * @param input.isActive - Desired state.
+ * @returns The applied state, or `not-found`.
  */
 export async function setDoorActive(input: {
   actorUserId: string;

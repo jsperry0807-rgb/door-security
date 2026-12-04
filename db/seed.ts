@@ -6,6 +6,19 @@
  * deterministic submission ids so they never duplicate.
  *
  * No passwords are written here. Dev sign-in (Phase 1) uses DEV_AUTH_PASSWORD.
+ *
+ * Run with `pnpm db:seed` (or `pnpm exec tsx db/seed.ts`). Reads the floorplan
+ * metadata from `assets/floorplan/floorplan.json` and `.env.local` (optional);
+ * writes to the database named by `DATABASE_URL`.
+ *
+ * Idempotent and non-destructive: the permissions catalog is updated in place,
+ * the floor is created only when missing, users are matched by lowercased email,
+ * their permission grants are replaced, doors are upserted by `code`, and sample
+ * inspections are inserted with `onConflictDoNothing` on `submissionId`.
+ *
+ * Environment toggles:
+ *   - `SEED_DEMO_ACCOUNTS=0` skips the five `@example.edu` identities.
+ *   - `SEED_SAMPLE_DATA=0` skips the sample doors and their inspections.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -30,6 +43,13 @@ try {
   // .env.local is optional when DATABASE_URL is already exported.
 }
 
+/**
+ * Human-readable descriptions for the seeded permission catalog.
+ *
+ * Keys mirror `PERMISSION_KEYS` in `db/schema`; the values are shown in the
+ * user-administration UI, so they are reused as the upsert payload for the
+ * `permissions` table rather than being duplicated elsewhere.
+ */
 const PERMISSION_DESCRIPTIONS: Record<string, string> = {
   [PERMISSION_KEYS.INSPECTIONS_CREATE]:
     "Submit door inspections (secured / not secured).",
@@ -43,6 +63,12 @@ const PERMISSION_DESCRIPTIONS: Record<string, string> = {
     "Add, edit, disable doors and print QR codes.",
 };
 
+/**
+ * Shape of one demo identity in `SEED_USERS`.
+ *
+ * `permissions` holds permission keys from `PERMISSION_KEYS`; the seed replaces
+ * the user's grants with exactly this list on every run.
+ */
 type SeedUser = {
   email: string;
   displayName: string;
@@ -119,7 +145,16 @@ const SEED_DOORS: Array<{
   { code: "D150", label: "Storage", room: "D150", markerX: 0.76, markerY: 0.68 },
 ];
 
-/** Deterministic 32-bit PRNG so reseeding produces identical sample history. */
+/**
+ * A small, fast, deterministic PRNG (mulberry32).
+ *
+ * Returns a generator that yields floats in `[0, 1)`. Used instead of
+ * `Math.random` so reseeding the database reproduces the exact same inspection
+ * history every time.
+ *
+ * @param seed 32-bit integer seed; the seed script uses a fixed value.
+ * @returns A zero-argument function returning the next pseudo-random float.
+ */
 function mulberry32(seed: number): () => number {
   let a = seed;
   return () => {
@@ -131,6 +166,16 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+/**
+ * Derives a stable, UUID-shaped id from an arbitrary string.
+ *
+ * Hashing the input means the same seed label always maps to the same
+ * `submissionId`, so re-running the seed cannot create duplicate inspections.
+ * The version/variant bits are rewritten to look like a v5 UUID.
+ *
+ * @param input Stable string such as `seed-<doorIndex>-<day>-<n>`.
+ * @returns A deterministic UUID string.
+ */
 function deterministicUuid(input: string): string {
   const h = createHash("sha1").update(input).digest("hex");
   return [
@@ -157,6 +202,16 @@ const SEED_SAMPLE_DATA = process.env.SEED_SAMPLE_DATA !== "0";
  */
 const SEED_DEMO_ACCOUNTS = process.env.SEED_DEMO_ACCOUNTS !== "0";
 
+/**
+ * Inserts the permission catalog, floor, demo users, sample doors, and sample
+ * inspections in that order, then prints a summary.
+ *
+ * Each section is idempotent; see the file-level comment for the toggles. The
+ * floor is read from `assets/floorplan/floorplan.json` so the plan dimensions
+ * stay in sync with the UI.
+ *
+ * @throws If the floorplan file is missing or `DATABASE_URL` is not configured.
+ */
 async function main(): Promise<void> {
   const db = getDb();
   const floorplan = JSON.parse(

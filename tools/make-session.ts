@@ -6,6 +6,11 @@
  *
  *   pnpm tsx tools/make-session.ts reporter@example.edu
  *   curl -s -H "Cookie: door_security_session=<token>" localhost:3000/api/doors
+ *
+ * Reads `.env.local` (optional) and the database named by `DATABASE_URL`, then
+ * writes a new row to the session store via `createSession`. Not idempotent:
+ * every run mints an additional session, which is harmless in development but
+ * should not be used against production data.
  */
 import { sql } from "drizzle-orm";
 
@@ -18,6 +23,14 @@ try {
   // Optional when DATABASE_URL is already exported.
 }
 
+/**
+ * Looks up a user by email and creates a session for them, printing the token.
+ *
+ * The email is lowercased before the case-insensitive lookup. A missing user is
+ * treated as an error pointing at `pnpm db:seed`.
+ *
+ * @throws If no email argument is provided or no matching user exists.
+ */
 async function main(): Promise<void> {
   const email = (process.argv[2] ?? "").trim().toLowerCase();
   if (!email) {

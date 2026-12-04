@@ -39,10 +39,13 @@ import {
 import { getSessionUser } from "@/lib/session";
 import { floors } from "@/db/schema";
 
+/** Browser title for the `/reports` dashboard. */
 export const metadata = { title: "Reports" };
 
+/** Columns the reports table can be sorted by. */
 type SortKey = "code" | "unsecured" | "pct" | "latest";
 
+/** Human labels for the sortable table headers. */
 const SORT_LABELS: Record<SortKey, string> = {
   code: "Door",
   unsecured: "Unsecured",
@@ -50,15 +53,40 @@ const SORT_LABELS: Record<SortKey, string> = {
   latest: "Status",
 };
 
+/**
+ * Unsecured share of a door's inspections, rounded to one decimal place.
+ *
+ * @param unsecured - Count of `not_secured` inspections in the range.
+ * @param total - Total inspections for the door in the range.
+ * @returns The percentage, or `0` when there are no inspections.
+ */
 function percent(unsecured: number, total: number): number {
   return total === 0 ? 0 : Math.round((unsecured / total) * 1000) / 10;
 }
 
+/**
+ * Whether a door's newest inspection falls outside the selected date range.
+ *
+ * The dashboard always reports the newest status overall, so this flag only
+ * annotates that the status predates (or postdates) the range being counted.
+ *
+ * @param latestAt - Timestamp of the door's newest inspection, if any.
+ * @param range - Inclusive-start, exclusive-end range in school time.
+ * @returns `true` when a timestamp exists and lies outside `range`.
+ */
 function outsideRange(latestAt: Date | null, range: DateRange): boolean {
   if (!latestAt) return false;
   return latestAt < range.start || latestAt >= range.end;
 }
 
+/**
+ * Build a `/reports` URL that keeps the current range and merges overrides.
+ *
+ * @param range - Active date range; always serialized as `from` and `to`.
+ * @param overrides - Optional `sort`, `dir`, and `status` values; falsy values
+ *   are omitted so they fall back to the page defaults.
+ * @returns A relative URL suitable for `Link href`.
+ */
 function buildHref(
   range: DateRange,
   overrides: Partial<{ sort: SortKey; dir: "asc" | "desc"; status: string }>,
@@ -70,6 +98,21 @@ function buildHref(
   return `/reports?${params.toString()}`;
 }
 
+/**
+ * Authorized body of the reports dashboard.
+ *
+ * Redirects anonymous visitors to `/login?next=/reports` and renders an
+ * in-page denial card for accounts without `reports:read` (the CSV link is
+ * additionally gated on `reports:export`). Reads `from`, `to`, `sort`, `dir`,
+ * and `status` from `searchParams`; `resolveDateRange` supplies defaults and
+ * validates the dates. Data comes from `getReportSummary` plus the first floor
+ * row, fetched in parallel — the summary drives the KPIs, the unsecured map,
+ * and the sortable/filterable door table.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the dashboard query params.
+ * @returns The KPI grid, map card, and door table, or a denial card.
+ */
 async function ReportsContent({
   searchParams,
 }: {
@@ -390,6 +433,17 @@ async function ReportsContent({
   );
 }
 
+/**
+ * One KPI tile in the dashboard grid.
+ *
+ * **Props:**
+ * - `label` — Short metric name.
+ * - `value` — Already-formatted primary figure.
+ * - `hint` — Secondary explanatory line.
+ * - `tone` — `alert` adds the destructive border/tint; `ok` and
+ *   `neutral` use the default card styling.
+ * @returns The stat tile.
+ */
 function Kpi({
   label,
   value,
@@ -415,6 +469,18 @@ function Kpi({
   );
 }
 
+/**
+ * Route `/reports` — hallway security dashboard.
+ *
+ * The page shell only. All authorization and data loading happen in
+ * `ReportsContent`, which is streamed inside a `Suspense` skeleton. Requires a
+ * signed-in account with `reports:read` (enforced downstream); CSV export also
+ * needs `reports:export`.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of `from`, `to`, `sort`, `dir`, `status`.
+ * @returns The reports page shell.
+ */
 export default function ReportsPage({
   searchParams,
 }: {

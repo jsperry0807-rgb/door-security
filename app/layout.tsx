@@ -15,6 +15,10 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+/**
+ * Document-level metadata shared by every route: the default title and the
+ * `%s · Door Security` template used by child pages, plus the site description.
+ */
 export const metadata: Metadata = {
   title: {
     default: "Door Security — ECTS",
@@ -24,6 +28,18 @@ export const metadata: Metadata = {
     "Record and review door security inspections for the ECTS hallway.",
 };
 
+/**
+ * Root layout for the whole application.
+ *
+ * Renders the `<html>`/`<body>` document shell, attaches the Geist Sans and
+ * Geist Mono CSS variables, wraps every route in `TooltipProvider` so Radix
+ * tooltips work anywhere, and mounts the Sonner `Toaster`. It also renders a
+ * "Skip to content" link that jumps to the `#main` landmark each page defines.
+ *
+ * **Props:**
+ * - `children` — The rendered output of the active route segment.
+ * @returns The HTML document shell around `children`.
+ */
 export default function RootLayout({
   children,
 }: {

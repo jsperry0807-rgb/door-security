@@ -7,6 +7,13 @@
  *   4. swapped or malformed dates are normalised instead of throwing
  *
  *   pnpm tsx tools/check-reports-range.ts
+ *
+ * Reads `.env.local` (optional) and the database named by `DATABASE_URL`; it
+ * queries `inspections` through `getReportSummary` but writes nothing.
+ *
+ * Safe to re-run. A failure means the reporting window or its SQL bounds are
+ * wrong, which would produce off-by-one counts or a "latest status" that shifts
+ * with the filter; the process exits non-zero.
  */
 import { sql } from "drizzle-orm";
 
@@ -25,12 +32,32 @@ try {
   // Optional when the environment already has the values.
 }
 
+/** Collected results, printed together at the end of `main`. */
 const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
 
+/**
+ * Records one assertion for the final report.
+ *
+ * @param name Human-readable invariant name.
+ * @param ok Whether it held.
+ * @param detail Evidence printed beside the PASS/FAIL mark.
+ */
 function check(name: string, ok: boolean, detail: string) {
   checks.push({ name, ok, detail });
 }
 
+/**
+ * Runs the four report-range invariants and prints a PASS/FAIL table.
+ *
+ * Invariants:
+ *   - DST days in `America/Denver` span 23h/24h/25h as expected
+ *   - the SQL window is `[start, end)` and keeps exactly two probe timestamps
+ *   - `latestStatus` is range-independent while `totalInspections` is not
+ *   - reversed/invalid input is normalised and the default range is 7 days
+ *
+ * A failure means report boundaries or normalisation are broken, so counts can
+ * be off by a day or the dashboard can misreport a door's current state.
+ */
 async function main() {
   // 1. DST transitions in the school timezone (America/Denver).
   for (const [label, date] of [

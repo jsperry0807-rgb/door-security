@@ -8,6 +8,13 @@ import type { PermissionKey } from "../db/schema";
  * `proxy.ts` only redirects early; every protected handler and page re-checks.
  */
 
+/**
+ * Error representing a resolved authorization decision.
+ *
+ * Carries the HTTP status (`401` or `403`) so `guarded` can translate it without
+ * re-inspecting the reason. Extends `Error` so it can be thrown and logged like
+ * any other failure.
+ */
 export class HttpError extends Error {
   constructor(
     readonly status: 401 | 403,
@@ -18,9 +25,20 @@ export class HttpError extends Error {
   }
 }
 
+/** A capability key accepted by `requirePermission`. */
 export type Permission = PermissionKey;
 
-/** Throws HttpError(401) when unauthenticated, HttpError(403) when not permitted. */
+/**
+ * Requires an authenticated user holding every listed permission.
+ *
+ * Throws `HttpError(401)` when unauthenticated, `HttpError(403)` when not
+ * permitted. Permissions are checked against the freshly loaded session, never
+ * against client-supplied data.
+ *
+ * @param permission - One key or an array of keys that must all be held.
+ * @returns The authenticated session user.
+ * @throws {HttpError} 401 or 403 depending on the failure.
+ */
 export async function requirePermission(
   permission: Permission | Permission[],
 ): Promise<SessionUser> {
@@ -41,7 +59,15 @@ export async function requirePermission(
   return user;
 }
 
-/** Requires an authenticated, active user without demanding a capability. */
+/**
+ * Requires an authenticated, active user without demanding a capability.
+ *
+ * Used by pages and handlers that any signed-in staff member may reach; the
+ * session lookup already rejects disabled and soft-deleted accounts.
+ *
+ * @returns The authenticated session user.
+ * @throws {HttpError} 401 when there is no valid session.
+ */
 export async function requireUser(): Promise<SessionUser> {
   const user = await getSessionUser();
   if (!user) {
@@ -53,6 +79,9 @@ export async function requireUser(): Promise<SessionUser> {
 /**
  * Wrap a route handler so authorization errors become 401/403 JSON instead of
  * a 500. Any other error is re-thrown for the framework to log.
+ *
+ * @param handler - Route body to execute.
+ * @returns The handler's response, or a JSON error for `HttpError`.
  */
 export async function guarded(
   handler: () => Promise<Response>,
@@ -70,7 +99,14 @@ export async function guarded(
   }
 }
 
-/** For pages: returns the user, or null when they should be sent to sign-in. */
+/**
+ * For pages: returns the user, or null when they should be sent to sign-in.
+ *
+ * Returns null instead of throwing so a page can redirect with its own `next`
+ * path rather than producing a 401.
+ *
+ * @returns The session user, or null when unauthenticated.
+ */
 export async function currentUser(): Promise<SessionUser | null> {
   return getSessionUser();
 }

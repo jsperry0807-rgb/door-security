@@ -8,7 +8,7 @@ import { appBaseUrl } from "@/lib/base-url";
 import { getDb } from "@/lib/db";
 
 /**
- * Unauthenticated readiness probe for operators.
+ * `GET /health` — unauthenticated readiness probe for operators.
  *
  * Two independent checks, because they fail for different reasons:
  *
@@ -24,6 +24,15 @@ import { getDb } from "@/lib/db";
  *
  * Not used as Railway's health check on purpose: a database outage should not
  * put the app into a restart loop while the database is being fixed.
+ *
+ * Responds `200` with `{ status: "ok", database: "ok", schema: "ok", … }` when
+ * both checks pass. A failed connection returns `503` with
+ * `database: "unreachable"`; a failed schema check returns `503` with a
+ * diagnostic `code` and `hint`. Every response is sent `no-store`, so a probe
+ * is never cached.
+ *
+ * @returns JSON describing database reachability, schema presence, deployment
+ *   facts, and probe latency.
  */
 export async function GET(): Promise<Response> {
   // Opt out of static prerendering; this must probe on every request.
@@ -170,6 +179,14 @@ function buildId(): string | null {
   return cachedBuildId;
 }
 
+/**
+ * Wraps `body` as JSON with `no-store`, so probes are never cached by a proxy
+ * or browser between checks.
+ *
+ * @param body - Serializable probe payload.
+ * @param status - HTTP status to return, `200` or `503`.
+ * @returns A JSON `Response` with the no-store cache header.
+ */
 function json(body: unknown, status: number): Response {
   return Response.json(body, {
     status,
@@ -177,6 +194,16 @@ function json(body: unknown, status: number): Response {
   });
 }
 
+/**
+ * Extracts the driver error code from a wrapped exception.
+ *
+ * Drizzle wraps driver errors (DrizzleQueryError → pg error), so this walks
+ * the `cause` chain: `ENOTFOUND` / `ECONNREFUSED` / `28P01` live on the
+ * innermost error, and an operator needs that code, not the wrapper.
+ *
+ * @param error - Caught exception, possibly nested several levels deep.
+ * @returns The first string `code` found, or `"unknown"` when none exists.
+ */
 function errorCode(error: unknown): string {
   // Drizzle wraps driver errors (DrizzleQueryError → pg error), so walk the
   // cause chain: ENOTFOUND / ECONNREFUSED / 28P01 live on the innermost error.

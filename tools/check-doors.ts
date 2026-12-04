@@ -12,6 +12,16 @@
  * foreign keys allow it).
  *
  *   pnpm tsx tools/check-doors.ts
+ *
+ * Reads `.env.local` (optional) and the database named by `DATABASE_URL`. It
+ * needs `admin@example.edu` and a floor from `pnpm db:seed`. It writes temporary
+ * `doors` and `audit_events` rows; the doors are deleted on success but the
+ * audit rows remain.
+ *
+ * Re-running is safe: codes are randomized per run, and it briefly disables and
+ * then restores the seeded `D114` door. A failure means door administration
+ * regressed — duplicate detection, validation, audit logging, or history
+ * retention — and the process exits non-zero.
  */
 import { randomUUID } from "node:crypto";
 
@@ -34,11 +44,32 @@ try {
   // Optional when the environment already has the values.
 }
 
+/** Collected results, printed together at the end of `main`. */
 const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
+
+/**
+ * Records one assertion for the final report.
+ *
+ * @param name Human-readable invariant name.
+ * @param ok Whether it held.
+ * @param detail Evidence printed beside the PASS/FAIL mark.
+ */
 function check(name: string, ok: boolean, detail: string) {
   checks.push({ name, ok, detail });
 }
 
+/**
+ * Exercises the door-administration rules and prints a PASS/FAIL table.
+ *
+ * Invariants: creating a door persists its placement; duplicate codes are
+ * refused regardless of case; bad codes and out-of-range markers are rejected;
+ * updates are audited with before/after payloads; disabling preserves the row
+ * and its inspection count; and a code clash on update is refused.
+ *
+ * Temporary doors are removed at the end, and `D114` is restored to active.
+ *
+ * @throws If seeded data is missing or the initial create fails outright.
+ */
 async function main() {
   const db = getDb();
 

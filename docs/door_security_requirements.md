@@ -1,4 +1,14 @@
+---
+title: Requirements (v1.0)
+group: Reference
+weight: 3
+---
+
 # Door Security Inspection System
+
+> Historical requirements document, kept for traceability. The implemented
+> system is described in the [guides and reference](./index.md); start with
+> [Architecture](./architecture.md) and [Security](./security.md).
 
 **Functional and Technical Requirements — Version 1.0 (October 20, 2026)**
 

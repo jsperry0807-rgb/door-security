@@ -34,8 +34,10 @@ import { formatInSchoolZone } from "@/lib/format";
 import { getSessionUser } from "@/lib/session";
 import { createUserAction } from "./actions";
 
+/** Browser title for the `/admin/users` route. */
 export const metadata = { title: "Users" };
 
+/** `?msg=` success codes mapped to confirmation text. */
 const SUCCESS_MESSAGES: Record<string, string> = {
   created: "User added.",
   removed: "User removed. Their inspection history is unchanged.",
@@ -44,6 +46,22 @@ const SUCCESS_MESSAGES: Record<string, string> = {
   "permissions-updated": "Permissions updated.",
 };
 
+/**
+ * Authorized body of user administration.
+ *
+ * Redirects anonymous visitors to `/login?next=/admin/users` and renders a
+ * denial card for accounts without `users:manage`. Reads `q` (search),
+ * `removed` (`"1"` includes soft-deleted accounts), `msg`, and `error` from
+ * `searchParams`. Loads `listUsers` (twice when it needs the removed count) and
+ * translates failure codes through `ADMIN_ERROR_MESSAGES`. Renders the "Add a
+ * user" form (`createUserAction`, with independent `PermissionCheckboxes`), the
+ * search box, and a table of accounts with a Manage link. Accounts are created
+ * from an email identity; no password is stored here.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the `q`, `removed`, `msg`, `error` params.
+ * @returns The user administration screen or a denial card.
+ */
 async function UsersScreen({
   searchParams,
 }: {
@@ -296,6 +314,16 @@ async function UsersScreen({
   );
 }
 
+/**
+ * Route `/admin/users` — list, search, and create accounts.
+ *
+ * Requires a session with `users:manage`, enforced in `UsersScreen`, which is
+ * streamed behind a `Suspense` skeleton.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the `q`, `removed`, `msg`, `error` params.
+ * @returns The user administration page shell.
+ */
 export default function AdminUsersPage({
   searchParams,
 }: {

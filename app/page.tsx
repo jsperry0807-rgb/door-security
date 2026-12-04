@@ -20,12 +20,14 @@ import { getReportSummary, resolveDateRange } from "@/lib/reports";
 import { getSessionUser } from "@/lib/session";
 import { doors, floors, inspections, users } from "@/db/schema";
 
+/** Metadata for the public home route (`/`). */
 export const metadata = {
   title: "Door Security — ECTS",
   description:
     "Scan a door QR code to report whether it is secured, and see the latest reported status for the hallway.",
 };
 
+/** Row counts used by the status strip, or `null` when the database is down. */
 type Health = {
   reachable: boolean;
   doors: number;
@@ -33,6 +35,15 @@ type Health = {
   activeUsers: number;
 };
 
+/**
+ * Probe the database and collect the counts shown in the home status strip.
+ *
+ * Reads door count, total inspection count, and active (non-deleted) user
+ * count in one round trip per table. A failure is logged with `console.error`
+ * and converted to `null` so the home page can keep rendering for visitors.
+ *
+ * @returns The health summary, or `null` if the database cannot be reached.
+ */
 async function readHealth(): Promise<Health | null> {
   try {
     const db = getDb();
@@ -61,12 +72,28 @@ async function readHealth(): Promise<Health | null> {
   }
 }
 
+/**
+ * Suspense placeholder matching the height of the status strip so the hero copy
+ * does not shift when the async `SystemStrip` resolves.
+ *
+ * @returns A pulsing rounded bar.
+ */
 function SystemStripSkeleton() {
   return (
     <div className="h-9 w-full animate-pulse rounded-full bg-muted" aria-hidden />
   );
 }
 
+/**
+ * Small health/status pill under the hero copy.
+ *
+ * Combines `readHealth` and `getSessionUser` in parallel. When the database is
+ * unreachable it renders an error line whose hint differs between production
+ * (`DATABASE_URL`) and development (`pnpm db:up`); otherwise it shows door and
+ * inspection counts and, when signed in, the current display name.
+ *
+ * @returns The status pill, or the unreachable-database alert.
+ */
 async function SystemStrip() {
   const [health, user] = await Promise.all([readHealth(), getSessionUser()]);
 
@@ -109,6 +136,18 @@ async function SystemStrip() {
   );
 }
 
+/**
+ * The three landing-page entry cards: report a door, open reports, and admin.
+ *
+ * The admin card points at `/admin/users` when the account holds
+ * `users:manage`, otherwise `/admin/doors`. The local `allowed` helper decides
+ * whether each card is a live link or a dimmed, non-interactive div: anonymous
+ * visitors may reach `/inspect` and `/reports` (both then send them to sign in),
+ * while signed-in visitors must hold `inspections:create`, `reports:read`, or
+ * one of `users:manage` / `doors:manage` respectively.
+ *
+ * @returns A responsive three-column grid of capability-aware cards.
+ */
 async function EntryPoints() {
   const user = await getSessionUser();
 
@@ -195,6 +234,7 @@ async function EntryPoints() {
   );
 }
 
+/** Floor plan plus the door placements and headline counts for the preview. */
 type PreviewData = {
   floor: { building: string; name: string; floorplanAssetPath: string; planWidth: number; planHeight: number };
   placed: Array<{ id: string; markerX: number | null; markerY: number | null; latestStatus: string | null }>;
@@ -202,6 +242,16 @@ type PreviewData = {
   inspectionsThisWeek: number;
 };
 
+/**
+ * Load the first floor and the current report summary for the home preview.
+ *
+ * Uses `getReportSummary(resolveDateRange({}))` (the default range) and keeps
+ * only doors that have both marker coordinates. Any failure, including a
+ * missing floor or an unreachable database, resolves to `null` so the section
+ * can be omitted without breaking the page.
+ *
+ * @returns The preview data, or `null` when it cannot be assembled.
+ */
 async function loadPreview(): Promise<PreviewData | null> {
   try {
     const db = getDb();
@@ -228,6 +278,14 @@ async function loadPreview(): Promise<PreviewData | null> {
 /**
  * A truthful preview of the hallway: the real plan with each door's newest
  * reported status. Static server-rendered dots — no client JavaScript needed.
+ *
+ * Dots are absolutely positioned from the normalized `markerX`/`markerY`
+ * values; doors whose latest status is `not_secured` render in the destructive
+ * color. The footer repeats the placed-door count, this week's inspection
+ * count, and how many doors are currently unsecured. Renders nothing when
+ * `loadPreview` returns `null`.
+ *
+ * @returns The floor-plan card, or `null` when no preview data is available.
  */
 async function HallwayPreview() {
   const data = await loadPreview();
@@ -296,6 +354,18 @@ async function HallwayPreview() {
   );
 }
 
+/**
+ * Route `/` — the public landing page.
+ *
+ * Renders inside `AppShell` and requires no permission: anyone can read it.
+ * It shows the hero pitch, the "Report a door" / "View reports" calls to
+ * action, and three `Suspense`-wrapped data sections — `SystemStrip`,
+ * `HallwayPreview`, and `EntryPoints` — each of which performs its own auth and
+ * database reads on the server. The closing panel states the product rules
+ * (no default status, server timestamps, append-only history).
+ *
+ * @returns The marketing/status home page.
+ */
 export default function Home() {
   return (
     <AppShell>

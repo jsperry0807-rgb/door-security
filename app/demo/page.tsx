@@ -33,6 +33,7 @@ import { formatInSchoolZone } from "@/lib/format";
 import { getReportSummary, resolveDateRange } from "@/lib/reports";
 import { doors, floors, inspections, users } from "@/db/schema";
 
+/** Shape of the demo overview payload returned by `loadDemoData`. */
 type DemoData = {
   floor: typeof floors.$inferSelect | null;
   summary: Awaited<ReturnType<typeof getReportSummary>>;
@@ -46,6 +47,16 @@ type DemoData = {
   }>;
 };
 
+/**
+ * Load the demo floor, report summary, and eight newest inspections.
+ *
+ * Uses `getDemoDb()` (the `DEMO_DATABASE_URL` connection from `lib/db`), never
+ * the production connection, so demo traffic cannot touch real records. The
+ * summary is computed for the default date range. Returns `null` when the demo
+ * database is not configured, letting the page show setup instructions.
+ *
+ * @returns The demo data, or `null` if `DEMO_DATABASE_URL` is unset.
+ */
 async function loadDemoData(): Promise<DemoData | null> {
   const db = getDemoDb();
   if (!db) return null;
@@ -71,6 +82,16 @@ async function loadDemoData(): Promise<DemoData | null> {
   return { floor, summary, recent };
 }
 
+/**
+ * Empty state shown when `DEMO_DATABASE_URL` is missing or the demo database
+ * has not been created yet.
+ *
+ * Explains the separate-database design and shows the one-time
+ * `pnpm db:demo:setup` command (which creates `door_security_demo`, migrates it,
+ * and seeds sample doors and inspections).
+ *
+ * @returns The setup-instructions card.
+ */
 function NotConfigured() {
   return (
     <Card className="mx-auto mt-12 max-w-xl">
@@ -101,6 +122,21 @@ function NotConfigured() {
   );
 }
 
+/**
+ * Demo overview: a read-only paste of what staff would see, plus links into the
+ * sandbox inspection form.
+ *
+ * No auth is involved — the demo is public by design. Shows KPI tiles from the
+ * summary, the hallway map (`ReportMap`) whose markers link to
+ * `/demo?door=<id>`, a twelve-door status table, and the eight most recent
+ * inspections. A `?door=` param (set after a demo submission) renders a status
+ * banner confirming which door was recorded. Returns `NotConfigured` when the
+ * demo database is unavailable.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the optional `door` param.
+ * @returns The demo dashboard or the setup card.
+ */
 async function DemoOverview({
   searchParams,
 }: {
@@ -324,6 +360,17 @@ async function DemoOverview({
   );
 }
 
+/**
+ * Route `/demo` — public sandbox overview.
+ *
+ * Requires no account and performs no authorization check; it reads only the
+ * demo database, and the whole area is `noindex` via `app/demo/layout.tsx`.
+ * The body streams from `DemoOverview` inside a `Suspense` skeleton.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the optional `door` param.
+ * @returns The demo overview page shell.
+ */
 export default function DemoPage({
   searchParams,
 }: {

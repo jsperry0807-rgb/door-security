@@ -5,6 +5,16 @@ import * as React from "react";
 /**
  * Permission checkboxes. A checkbox group rather than multi-select because the
  * five capabilities are independent and each needs to be visible and labelled.
+ *
+ * All boxes share `name="permissions"`, so a form post yields a `FormData`
+ * entry per checked permission. Each option is a `<label>` wrapping the input,
+ * giving a large hit target, and shows the raw permission key plus an optional
+ * human description.
+ *
+ * **Props:**
+ * - `permissions` — Permission keys to render, in display order.
+ * - `selected` — Keys checked on first render (uncontrolled defaults).
+ * - `descriptions` — Optional per-key helper text.
  */
 export function PermissionCheckboxes({
   permissions,

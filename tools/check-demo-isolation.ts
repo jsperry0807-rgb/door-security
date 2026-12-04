@@ -4,6 +4,16 @@
  *
  *   pnpm dev
  *   pnpm tsx tools/check-demo-isolation.ts
+ *
+ * The dev server must already be running. Reads `.env.local` (optional), both
+ * `DATABASE_URL` and `DEMO_DATABASE_URL`, and `BASE_URL` (defaults to
+ * `http://localhost:3000`). It writes one `isolation-check` inspection to the
+ * demo database and makes HTTP requests to the demo pages.
+ *
+ * Safe to re-run; the demo write is additive and never touches the real
+ * database. A failure means demo traffic leaked into the real database, the
+ * demo database was not seeded, or the demo pages require a session; the
+ * process exits non-zero.
  */
 import { randomUUID } from "node:crypto";
 
@@ -20,13 +30,31 @@ try {
   // Optional when the environment already has the values.
 }
 
+/** Base URL of the running app; override with `BASE_URL` for another port. */
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 
+/** Collected results, printed together by `report`. */
 const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
+
+/**
+ * Records one assertion for the final report.
+ *
+ * @param name Human-readable invariant name.
+ * @param ok Whether it held.
+ * @param detail Evidence printed beside the PASS/FAIL mark.
+ */
 function check(name: string, ok: boolean, detail: string) {
   checks.push({ name, ok, detail });
 }
 
+/**
+ * Counts `inspections` rows visible through the given database handle.
+ *
+ * Used to compare the real and demo databases before and after a write.
+ *
+ * @param db Either `getDb()` or `getDemoDb()`.
+ * @returns The total number of inspections in that database.
+ */
 async function countInspections(
   db: ReturnType<typeof getDb>,
 ): Promise<number> {
@@ -36,6 +64,14 @@ async function countInspections(
   return row.count;
 }
 
+/**
+ * Verifies demo isolation end to end and reports the results.
+ *
+ * Invariants: the demo database is configured and has its own doors and a
+ * reporter; a validated demo submission increments only the demo inspection
+ * count; and `/demo` plus `/demo/inspect` return 200 with their markers when
+ * fetched without a session.
+ */
 async function main() {
   const prod = getDb();
   const demo = getDemoDb();
@@ -135,6 +171,11 @@ async function main() {
   report();
 }
 
+/**
+ * Prints every recorded check and sets the process exit code.
+ *
+ * Exits non-zero when any check failed so the script can gate CI.
+ */
 function report() {
   for (const check of checks) {
     console.log(`${check.ok ? "PASS" : "FAIL"}  ${check.name.padEnd(40)} ${check.detail}`);

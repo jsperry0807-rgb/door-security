@@ -13,6 +13,16 @@
  * them, which is the point.
  *
  *   pnpm tsx tools/check-admin-users.ts
+ *
+ * Reads `.env.local` (optional) and the database named by `DATABASE_URL`. It
+ * needs `admin@example.edu` from `pnpm db:seed`. It writes temporary `users`,
+ * `user_permissions`, `sessions`, and `audit_events` rows and soft-removes the
+ * throwaway accounts afterwards.
+ *
+ * Re-running is safe: account emails are randomized per run. A failure means a
+ * user-administration guard regressed — permission diffing, session revocation,
+ * soft delete, or last-admin/self-lockout protection — and the process exits
+ * non-zero.
  */
 import { randomUUID } from "node:crypto";
 
@@ -35,11 +45,33 @@ try {
   // Optional when the environment already has the values.
 }
 
+/** Collected results, printed together at the end of `main`. */
 const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
+
+/**
+ * Records one assertion for the final report.
+ *
+ * @param name Human-readable invariant name.
+ * @param ok Whether it held.
+ * @param detail Evidence printed beside the PASS/FAIL mark.
+ */
 function check(name: string, ok: boolean, detail: string) {
   checks.push({ name, ok, detail });
 }
 
+/**
+ * Exercises the user-administration rules and prints a PASS/FAIL table.
+ *
+ * Invariants: permissions are replaced (not merged) and diffed as granted/
+ * revoked; every change is audited with before/after; disabling revokes live
+ * sessions; removal is soft; and the last admin / the acting account cannot be
+ * demoted, disabled, or removed while a second admin can.
+ *
+ * Temporary accounts are soft-removed at the end, so audit history stays
+ * resolvable.
+ *
+ * @throws If seeded data is missing or the initial user creation fails.
+ */
 async function main() {
   const db = getDb();
 

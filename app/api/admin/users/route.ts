@@ -4,12 +4,23 @@ import { z } from "zod";
 import { guarded, requirePermission } from "@/lib/authz";
 import { ADMIN_ERROR_MESSAGES, createUser, listUsers } from "@/lib/admin-users";
 
+/** Body accepted by `POST /api/admin/users`; permissions must be non-empty. */
 const createSchema = z.object({
   email: z.email(),
   displayName: z.string().trim().max(120).optional().default(""),
   permissions: z.array(z.string()).min(1),
 });
 
+/**
+ * `GET /api/admin/users` — list user accounts for the admin console.
+ *
+ * Requires `users:manage`. The optional `q` query parameter filters by email
+ * or display name, matching what the admin table's search box sends.
+ *
+ * @param request - Supplies the optional `q` search parameter.
+ * @returns `200` JSON `{ users }`, or `401`/`403` JSON when authorization
+ *   fails.
+ */
 export async function GET(request: Request): Promise<Response> {
   return guarded(async () => {
     await requirePermission("users:manage");
@@ -19,6 +30,20 @@ export async function GET(request: Request): Promise<Response> {
   });
 }
 
+/**
+ * `POST /api/admin/users` — create a local account with an initial permission
+ * set.
+ *
+ * Requires `users:manage`; the actor id comes from the session, never from the
+ * body, so a caller cannot attribute the audit entry to someone else. The body
+ * is parsed with `createSchema` (`email`, optional `displayName`, non-empty
+ * `permissions`) and business failures map through `ADMIN_ERROR_MESSAGES`.
+ *
+ * @param request - JSON body validated by `createSchema`.
+ * @returns `201` JSON `{ id }`; `400` `{ error, issues? }` for malformed JSON,
+ *   a schema violation, or a domain failure such as `duplicate-email`; or
+ *   `401`/`403` JSON when authorization fails.
+ */
 export async function POST(request: Request): Promise<Response> {
   return guarded(async () => {
     const actor = await requirePermission("users:manage");

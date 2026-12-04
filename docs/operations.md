@@ -1,3 +1,9 @@
+---
+title: Operations runbook
+group: Operations
+weight: 1
+---
+
 # Operations Runbook
 
 Operational notes for the Door Security Inspection System. Written to be usable

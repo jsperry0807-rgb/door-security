@@ -31,8 +31,10 @@ import {
   updatePermissionsAction,
 } from "../actions";
 
+/** Browser title for the `/admin/users/[id]` manage route. */
 export const metadata = { title: "Manage user" };
 
+/** One-line explanation of each capability, shown beside its checkbox. */
 const PERMISSION_NOTES: Record<string, string> = {
   "inspections:create": "Scan QR codes and record secured / not secured.",
   "reports:read": "Open the dashboard, map, and door history.",
@@ -41,12 +43,31 @@ const PERMISSION_NOTES: Record<string, string> = {
   "doors:manage": "Manage doors, QR codes, and plan placement.",
 };
 
+/** `?msg=` success codes mapped to confirmation text. */
 const SUCCESS_MESSAGES: Record<string, string> = {
   "permissions-updated": "Permissions saved. They apply on the next request.",
   disabled: "Account disabled and active sessions ended.",
   reactivated: "Account reactivated.",
 };
 
+/**
+ * Authorized body of a single user's management screen.
+ *
+ * Redirects anonymous visitors to `/login?next=/admin/users/<id>` and shows a
+ * denial card without `users:manage`. Loads `getUser(id)`; an unknown id calls
+ * `notFound()`. Marks the screen with "This is you" when the target is the
+ * actor, then pulls the last eight `user`-entity entries from
+ * `listAuditEvents(200)`. Three cards let an administrator edit permissions
+ * (`updatePermissionsAction`), disable/reactivate access
+ * (`setUserActiveAction`), or soft-remove the account (`removeUserAction`),
+ * all through `ConfirmSubmit`. Server-side actions enforce the last-admin and
+ * self-protection rules described in the Access card.
+ *
+ * **Props:**
+ * - `id` — User UUID from the dynamic route segment.
+ * - `searchParams` — Promise of the `msg` and `error` params.
+ * @returns The user management screen, a denial card, or a 404.
+ */
 async function UserDetail({
   id,
   searchParams,
@@ -278,6 +299,17 @@ async function UserDetail({
   );
 }
 
+/**
+ * Route `/admin/users/[id]` — permissions, access, and audit history for a user.
+ *
+ * Requires `users:manage`; unknown ids 404 from `UserDetail`. The body streams
+ * behind a `Suspense` skeleton.
+ *
+ * **Props:**
+ * - `params` — Promise of the `id` (user UUID) segment.
+ * - `searchParams` — Promise of the `msg` and `error` params.
+ * @returns The manage-user page shell.
+ */
 export default function ManageUserPage({
   params,
   searchParams,
@@ -298,6 +330,16 @@ export default function ManageUserPage({
   );
 }
 
+/**
+ * Await the dynamic `id` segment and render `UserDetail`.
+ *
+ * Keeps the promise resolution inside the page's `Suspense` boundary.
+ *
+ * **Props:**
+ * - `params` — Promise of the `id` route segment.
+ * - `searchParams` — Promise of the `msg` and `error` params.
+ * @returns The rendered `UserDetail`.
+ */
 async function UserDetailLoader({
   params,
   searchParams,

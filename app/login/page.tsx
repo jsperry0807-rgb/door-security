@@ -11,6 +11,15 @@ import { Label } from "@/components/ui/label";
 import { getSessionUser } from "@/lib/session";
 import { devSignIn } from "./actions";
 
+/**
+ * Maps the `?error=` code on `/login` to a human-readable explanation.
+ *
+ * Keys cover local development sign-in failures (`invalid`, `unknown`,
+ * `inactive`, `dev-auth-disabled`, `rate-limited`) and Microsoft Entra ID
+ * failures (`entra-unavailable`, `entra-cancelled`, `entra-state`,
+ * `entra-token`, `entra-unknown`, `entra-inactive`, `entra-mismatch`).
+ * Unknown codes resolve to `undefined` and render no alert.
+ */
 const ERROR_MESSAGES: Record<string, string> = {
   invalid: "That password does not match the local development password.",
   unknown: "No account exists with that email address.",
@@ -33,6 +42,10 @@ const ERROR_MESSAGES: Record<string, string> = {
     "This Microsoft account does not match the account linked to that email. Contact an administrator.",
 };
 
+/**
+ * Seeded local development accounts, listed as email suggestions and as a
+ * legend so testers know which capability each sample account carries.
+ */
 const DEV_ACCOUNTS = [
   { email: "reporter@example.edu", note: "Can submit inspections" },
   { email: "viewer@example.edu", note: "Can read reports" },
@@ -41,6 +54,21 @@ const DEV_ACCOUNTS = [
   { email: "inactive@example.edu", note: "Disabled account" },
 ];
 
+/**
+ * The interactive half of `/login`: provider buttons plus the dev password form.
+ *
+ * Awaits `searchParams`, resolves the post-sign-in destination from `?next`
+ * (default `/`), and maps `?error` through `ERROR_MESSAGES`. A visitor who is
+ * already signed in is redirected straight to `next`, so this screen never
+ * shows a form to someone with a session. The Microsoft button is rendered only
+ * when `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET`, and `ENTRA_TENANT_ID` are all
+ * set; the local form is rendered only when `DEV_AUTH === "1"`. When neither
+ * provider is usable an alert explains that Entra ID is required.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the route's `error` and `next` query params.
+ * @returns The sign-in form column.
+ */
 async function SignInForm({
   searchParams,
 }: {
@@ -178,6 +206,14 @@ async function SignInForm({
   );
 }
 
+/**
+ * Inline four-square Microsoft logo used by the Entra ID sign-in button.
+ *
+ * Kept as a local SVG so the button needs no image asset; it is marked
+ * `aria-hidden` because the adjacent text already names the provider.
+ *
+ * @returns The decorative Microsoft glyph.
+ */
 function MicrosoftGlyph() {
   return (
     <svg viewBox="0 0 23 23" className="size-4" aria-hidden>
@@ -189,6 +225,15 @@ function MicrosoftGlyph() {
   );
 }
 
+/**
+ * Decorative marketing panel shown beside the form on large screens.
+ *
+ * Purely presentational (brand lockup, value proposition, three-step list, and
+ * the "reported observations only" disclaimer); it is hidden below the `lg`
+ * breakpoint, where `BrandLockup` is rendered above the form instead.
+ *
+ * @returns The dark primary-colored side panel.
+ */
 function BrandPanel() {  return (
     <div className="relative hidden flex-col justify-between overflow-hidden rounded-2xl bg-primary p-8 text-primary-foreground lg:flex">
       <div
@@ -240,6 +285,19 @@ function BrandPanel() {  return (
   );
 }
 
+/**
+ * Route `/login` — sign-in page for both Entra ID and local development.
+ *
+ * Public by design: no session is required to view it (and an existing session
+ * is bounced to `?next` by `SignInForm`). Renders the brand panel and the
+ * form inside a `Suspense` boundary because the form awaits `searchParams`.
+ * The actual authentication is handled by `/api/auth/entra/start` and the
+ * `devSignIn` server action.
+ *
+ * **Props:**
+ * - `searchParams` — Promise of the `error` and `next` query params.
+ * @returns The two-column sign-in layout.
+ */
 export default function LoginPage({
   searchParams,
 }: {

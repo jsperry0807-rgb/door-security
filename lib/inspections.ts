@@ -5,24 +5,56 @@ import { getDb } from "./db";
 import { doors, inspections, submissionAttempts } from "../db/schema";
 import type { InspectionStatus } from "../db/schema";
 
+/**
+ * Sliding window, in seconds, over which submissions are counted.
+ *
+ * Counted with the database clock (`now()`) so app-server and database clocks
+ * cannot disagree about the window.
+ */
 export const RATE_LIMIT_WINDOW_SECONDS = 60;
+
+/**
+ * Maximum accepted submissions per user per window.
+ *
+ * Twenty per minute comfortably covers a person walking a route while stopping
+ * scripted abuse. Rejected attempts are recorded in `submission_attempts` so
+ * they still count against the limit, but never touch inspection history.
+ */
 export const RATE_LIMIT_MAX = 20;
 
-/** Shared by the real submission action and the demo one. */
+/**
+ * Request schema shared by the real submission action and the demo one.
+ *
+ * `submissionId` is a client-generated UUID used as an idempotency key; the
+ * unique index on `inspections.submission_id` makes a double submit a no-op.
+ */
 export const inspectionSubmissionSchema = z.object({
   doorCode: z.string().trim().min(1).max(32),
   status: z.enum(["secured", "not_secured"]),
   submissionId: z.uuid(),
 });
 
+/**
+ * Validated input for `createInspection`.
+ *
+ * `userId` comes from the session, never from the form. `note` is optional
+ * free text and is stored as-is.
+ */
 export type CreateInspectionInput = {
   doorCode: string;
   status: InspectionStatus;
+  /** Client-generated idempotency key, unique per logical submission. */
   submissionId: string;
   userId: string;
   note?: string;
 };
 
+/**
+ * Outcome of a submission.
+ *
+ * On success, `duplicate` is true when the `submissionId` already existed and
+ * the stored row (not the request) is echoed back.
+ */
 export type CreateInspectionResult =
   | {
       ok: true;
@@ -51,6 +83,14 @@ export type CreateInspectionResult =
  * - `submissionId` is unique, so a double submit cannot create two rows
  * - the timestamp is assigned by the database, never by the caller
  * - at most RATE_LIMIT_MAX submissions per user per minute
+ *
+ * Door lookup is case-insensitive because codes arrive from QR readers and
+ * handwritten entry. Idempotent replay returns the stored row rather than an
+ * error, so a network retry still reaches the confirmation screen.
+ *
+ * @param input - Validated submission payload.
+ * @param executor - Database or transaction handle; injectable for tests.
+ * @returns The stored or previously stored inspection, or a typed failure.
  */
 export async function createInspection(
   input: CreateInspectionInput,
