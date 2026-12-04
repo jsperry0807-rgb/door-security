@@ -10,6 +10,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { QuickScanButton } from "@/components/quick-scan";
 import { cn } from "@/lib/utils";
 
 /**
@@ -97,6 +98,10 @@ function isActive(pathname: string, href: string): boolean {
  * route with `aria-current="page"`, and their icons are decorative
  * (`aria-hidden`) since each link carries a text label.
  *
+ * The mobile bar also carries a raised `QuickScanButton` in the middle when the
+ * user may create inspections — the same permission that gates `/inspect`. It
+ * opens the camera QR reader, which is the fastest path from label to form.
+ *
  * **Props:**
  * - `permissions` — Permission keys used to filter visible links.
  * - `variant` — Layout to render; defaults to `"desktop"`.
@@ -113,33 +118,47 @@ export function AppNav({
 
   if (variant === "mobile") {
     if (items.length === 0) return null;
+
+    const canQuickScan = permissions.includes("inspections:create");
+
+    const tabs = items.map((item) => {
+      const active = isActive(pathname, item.href);
+      return (
+        <li key={item.href} className="flex-1">
+          <Link
+            href={item.href}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium transition-colors",
+              active
+                ? "text-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <item.icon className="size-5" aria-hidden />
+            {item.label}
+          </Link>
+        </li>
+      );
+    });
+
+    // Keep the raised scan action centred among the links.
+    if (canQuickScan) {
+      tabs.splice(
+        Math.ceil(tabs.length / 2),
+        0,
+        <li key="quick-scan" className="relative flex-1">
+          <QuickScanButton />
+        </li>,
+      );
+    }
+
     return (
       <nav
         aria-label="Main"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-border/70 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden print:hidden"
       >
-        <ul className="mx-auto flex max-w-md items-stretch">
-          {items.map((item) => {
-            const active = isActive(pathname, item.href);
-            return (
-              <li key={item.href} className="flex-1">
-                <Link
-                  href={item.href}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium transition-colors",
-                    active
-                      ? "text-primary"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <item.icon className="size-5" aria-hidden />
-                  {item.label}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+        <ul className="mx-auto flex max-w-md items-stretch">{tabs}</ul>
       </nav>
     );
   }

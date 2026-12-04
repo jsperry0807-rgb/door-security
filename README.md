@@ -300,7 +300,7 @@ node tools/check-doors-pages.mjs            # 10 HTTP checks incl. QR gating + d
 
 The interface is built around one loop: **scan → choose → submit**, with the rest of the product organised for the people who watch the hallway rather than walk it.
 
-- **Shared shell** (`components/app-shell.tsx`): brand mark, section nav that reflects the current page, account chip, sign-out, and a mobile tab bar. Each section has its own layout, so the chrome appears once and pages keep their own `<main>`.
+- **Shared shell** (`components/app-shell.tsx`): brand mark, section nav that reflects the current page, account chip, sign-out, and a mobile tab bar. Each section has its own layout, so the chrome appears once and pages keep their own `<main>`. The tab bar carries a raised **Scan** action (`components/quick-scan.tsx`) that reads a door QR with the camera and opens the inspection form with that door selected.
 - **Brand tokens** (`app/globals.css`): a cool blue primary with a near-neutral palette, 0.75rem radii, layered shadows, and a `hero-glow` backdrop. Dark-mode tokens are present but no toggle is exposed.
 - **Home** is a product page, not a status screen: headline, primary actions, and a live preview of the hallway showing each door's newest reported status. A slim strip reports system health and record count.
 - **Inspection** is a three-step form (door → status → submit) with a summary line above the button, a highlighted plan below for context, and an offline banner. The submit button follows the status choice, so a phone user never has to scroll past the map to record a door.
